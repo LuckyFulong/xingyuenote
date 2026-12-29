@@ -1,0 +1,480 @@
+.mobile-settings-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 86;
+  display: flex;
+  flex-direction: column;
+  padding: var(--safe-top, env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px)
+    var(--safe-keyboard, max(env(safe-area-inset-bottom, 0px), var(--vv-keyboard-inset, 0px))) env(safe-area-inset-left, 0px);
+  overflow: hidden;
+  background: var(--mobile-background);
+  color: var(--mobile-ink);
+}
+
+.mobile-settings-header {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--mobile-rule);
+  background: var(--mobile-paper);
+}
+
+.mobile-settings-header-inner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 600px;
+  min-height: 62px;
+  margin-inline: auto;
+  padding: 6px 16px;
+}
+
+.mobile-settings-header h1 {
+  margin: 0;
+  font: 700 25px/1.25 var(--mobile-display-font);
+  letter-spacing: 0.025em;
+}
+
+.mobile-settings-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 12px;
+}
+
+.mobile-settings-scroll[hidden] {
+  display: none;
+}
+
+.mobile-settings-content {
+  max-width: 600px;
+  margin-inline: auto;
+  padding: 22px clamp(14px, 4.5vw, 26px) 32px;
+}
+
+.mobile-settings-section + .mobile-settings-section {
+  margin-top: 24px;
+}
+
+.mobile-settings-section > h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px 3px;
+  color: var(--mobile-muted);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.mobile-settings-section > h2::after {
+  content: '';
+  width: 24px;
+  border-top: 1px solid var(--mobile-rule);
+}
+
+.mobile-settings-card,
+.mobile-settings-cloud > .setting-section {
+  border: 1px solid var(--mobile-rule);
+  border-radius: var(--mobile-radius);
+  background: var(--mobile-paper);
+}
+
+.mobile-settings-preferences {
+  padding: 0 14px;
+}
+
+.mobile-settings-preference {
+  padding: 12px 0;
+}
+
+.mobile-settings-preference + .mobile-settings-preference {
+  border-top: 1px solid var(--mobile-rule);
+}
+
+.mobile-settings-preference h3,
+.mobile-settings-about h3 {
+  margin: 0 0 7px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mobile-settings-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mobile-settings-options button,
+.mobile-settings-cloud .segmented button {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--mobile-target);
+  min-height: var(--mobile-target);
+  padding: 5px 8px;
+  border: 1px solid var(--mobile-rule);
+  border-radius: 8px;
+  color: var(--mobile-muted);
+  font-size: 13px;
+  line-height: 1.3;
+  background: transparent;
+}
+
+.mobile-settings-options button[aria-pressed='true'],
+.mobile-settings-cloud .segmented button.is-on {
+  border-color: color-mix(in srgb, var(--mobile-accent-ink) 38%, transparent);
+  background: var(--mobile-accent-wash);
+  color: var(--mobile-accent-ink);
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.mobile-settings-options button:active,
+.mobile-settings-action:active,
+.mobile-settings-archives summary:active {
+  background: var(--mobile-accent-wash);
+  transform: scale(0.985);
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+
+.mobile-settings-cloud details > summary {
+  padding: 6px 0;
+  color: var(--mobile-muted);
+  font-size: 13px;
+}
+
+
+
+.mobile-settings-swatch {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 0 1px var(--mobile-rule);
+}
+
+.mobile-settings-pref-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mobile-settings-pref-head > h3 {
+  margin: 0;
+}
+
+.mobile-settings-random-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--mobile-accent-wash);
+  color: var(--mobile-accent-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mobile-settings-random-btn:active {
+  transform: scale(0.96);
+}
+
+.mobile-settings-rotate-row {
+  padding-top: 10px;
+  border-top: 1px solid var(--mobile-rule);
+}
+
+.mobile-settings-rotate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mobile-settings-rotate-head h3 {
+  margin: 0 0 2px;
+}
+
+.mobile-settings-action {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: var(--mobile-target);
+  padding: 11px 13px;
+  border-radius: inherit;
+  color: var(--mobile-ink);
+  text-align: left;
+  line-height: 1.4;
+}
+
+.mobile-settings-storage + .mobile-settings-action::before,
+.mobile-settings-action + .mobile-settings-action::before {
+  position: absolute;
+  inset: 0 13px auto 48px;
+  border-top: 1px solid var(--mobile-rule);
+  content: '';
+}
+
+.mobile-settings-action-icon {
+  display: grid;
+  width: 24px;
+  flex: none;
+  place-items: center;
+  color: var(--mobile-accent-ink);
+}
+
+.mobile-settings-action-copy {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mobile-settings-action-label {
+  font-weight: 650;
+  font-size: 14px;
+}
+
+.mobile-settings-action.is-danger :is(.mobile-settings-action-icon, .mobile-settings-action-label) {
+  color: var(--mobile-danger);
+}
+
+.mobile-settings-note {
+  color: var(--mobile-muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mobile-settings-chevron {
+  flex: none;
+  color: var(--mobile-muted);
+}
+
+.mobile-settings-storage {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--mobile-muted);
+  padding: 12px 15px;
+  font-size: 12.5px;
+}
+
+.mobile-settings-storage > span:last-child {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-settings-progress {
+  margin: 5px 6px 0;
+}
+
+.mobile-settings-archives {
+  margin-top: 10px;
+}
+
+.mobile-settings-archives summary {
+  min-height: var(--mobile-target);
+  padding: 12px 13px;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.mobile-settings-archives summary span {
+  float: right;
+  color: var(--mobile-muted);
+  font-size: 12.5px;
+}
+
+.mobile-settings-maintenance[open] summary {
+  border-bottom: 1px solid var(--mobile-rule);
+  border-radius: 12px 12px 0 0;
+}
+
+.mobile-settings-archive {
+  padding: 0 13px 13px;
+}
+
+.mobile-settings-archive p {
+  color: var(--mobile-muted);
+  font-size: 13px;
+}
+
+.mobile-settings-about {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 14px;
+}
+
+.mobile-settings-app-mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--mobile-accent-wash);
+  color: var(--mobile-accent-ink);
+}
+
+.mobile-settings-about h3 span {
+  margin-inline-start: 5px;
+  color: var(--mobile-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Keep the shared sync controls and logic; adapt only the layout in the mobile pane. */
+.mobile-settings-cloud > .setting-section {
+  border-bottom: 1px solid var(--mobile-rule);
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+
+.mobile-settings-cloud .setting-section > h3 {
+  color: var(--mobile-accent-ink);
+  font-size: 16px;
+}
+
+.mobile-settings-cloud .setting-note {
+  color: var(--mobile-muted);
+  font-size: 13px;
+}
+
+.mobile-settings-cloud .setting-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 12px;
+}
+
+.mobile-settings-cloud .setting-row > span {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.mobile-settings-cloud .segmented {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+  width: 100%;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.mobile-settings-cloud .segmented button {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 6px 8px;
+  white-space: normal;
+}
+
+.mobile-settings-cloud .btn {
+  border-radius: var(--f2-radius-pill);
+  padding-inline: 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.mobile-settings-cloud .btn.ghost {
+  border-radius: var(--f2-radius-pill);
+}
+
+.mobile-settings-cloud .webdav-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 9px;
+}
+
+.mobile-settings-cloud .webdav-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--mobile-muted);
+  font-size: 13px;
+}
+
+.mobile-settings-cloud .webdav-field input,
+.mobile-settings-cloud .input,
+.mobile-settings-cloud select {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--mobile-rule);
+  border-radius: 12px;
+  background: var(--mobile-background);
+  color: var(--mobile-ink);
+  font-size: 16px;
+  box-shadow: none;
+}
+
+.mobile-settings-cloud select {
+  padding-right: 30px;
+}
+
+.mobile-settings-cloud .webdav-field input:focus,
+.mobile-settings-cloud .input:focus,
+.mobile-settings-cloud select:focus {
+  outline: none;
+  border-color: var(--mobile-accent-ink);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mobile-accent-ink) 20%, transparent);
+}
+
+.mobile-settings-cloud .btn,
+.mobile-settings-cloud .button-row > label,
+.mobile-settings-cloud summary {
+  min-width: var(--mobile-target);
+  min-height: var(--mobile-target);
+}
+
+.mobile-settings-cloud .btn {
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+
+.mobile-settings-cloud .lan-sync-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobile-settings-cloud .lan-sync-actions .btn {
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-align: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.mobile-settings-cloud .lan-sync-actions .lan-sync-primary {
+  flex: 1 1 0;
+}
+
+.mobile-settings-cloud summary {
+  padding-block: 11px;
+  cursor: pointer;
+}

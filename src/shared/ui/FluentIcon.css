@@ -1,0 +1,196 @@
+.fluent-gradient-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fluent-glyph {
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.fluent-badge-icon {
+  --fui-badge-fg: var(--accent-ink, var(--accent, #0f6cbd));
+  --fui-badge-bg: color-mix(in srgb, var(--fui-badge-fg) 13%, transparent);
+  --fui-badge-bg-end: color-mix(in srgb, var(--fui-badge-fg) 7%, transparent);
+  --fui-badge-edge: color-mix(in srgb, var(--fui-badge-fg) 22%, transparent);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 9px;
+  border: 1px solid var(--fui-badge-edge);
+  background: linear-gradient(145deg, var(--fui-badge-bg), var(--fui-badge-bg-end));
+  color: var(--fui-badge-fg);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 55%);
+  transition: transform 160ms cubic-bezier(0.1, 0.9, 0.2, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.fluent-badge-icon[data-size='xs'] {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+
+.fluent-badge-icon[data-size='sm'] {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.fluent-badge-icon[data-size='md'] {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.fluent-badge-icon[data-size='lg'] {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+}
+
+.fluent-badge-layer {
+  grid-area: 1 / 1;
+  display: block;
+  pointer-events: none;
+}
+
+.fluent-badge-layer--fill {
+  opacity: 0.24;
+  transform: scale(0.98);
+}
+
+.fluent-badge-layer--stroke {
+  position: relative;
+}
+
+.fluent-badge-icon.is-active {
+  border-color: color-mix(in srgb, var(--fui-badge-fg) 42%, transparent);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--fui-badge-fg) 20%, transparent),
+    color-mix(in srgb, var(--fui-badge-fg) 11%, transparent)
+  );
+}
+
+.fluent-badge-icon.is-active .fluent-badge-layer--fill {
+  opacity: 0.34;
+}
+
+.fluent-badge-icon[data-variant='solid'] {
+  border-color: rgb(255 255 255 / 22%);
+  background: linear-gradient(140deg, var(--accent, #0f6cbd), var(--accent-hover, #187ad0));
+  color: var(--accent-text, #ffffff);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 4px 12px color-mix(in srgb, var(--accent, #0f6cbd) 32%, transparent);
+}
+
+/* Semantic tones for light theme */
+.fluent-badge-icon[data-tone='azure'] {
+  --fui-badge-fg: #0f6cbd;
+}
+
+.fluent-badge-icon[data-tone='emerald'] {
+  --fui-badge-fg: #0e7a5c;
+}
+
+.fluent-badge-icon[data-tone='amber'] {
+  --fui-badge-fg: #b46900;
+}
+
+.fluent-badge-icon[data-tone='coral'] {
+  --fui-badge-fg: #c9483b;
+}
+
+.fluent-badge-icon[data-tone='violet'] {
+  --fui-badge-fg: #6b52c9;
+}
+
+.fluent-badge-icon[data-tone='teal'] {
+  --fui-badge-fg: #0b7b86;
+}
+
+.fluent-badge-icon[data-tone='slate'] {
+  --fui-badge-fg: #4b596b;
+}
+
+.fluent-badge-icon[data-tone='danger'] {
+  --fui-badge-fg: #c42b1c;
+}
+
+/* Dual-tone SVG micro-gradient when FluentGradientDefs is mounted */
+:root[data-fui-gradients='1']:not([data-theme='dark']) .fluent-badge-icon[data-variant='soft'][data-tone='azure'] .fluent-badge-layer--stroke path {
+  fill: url(#fui-grad-azure);
+}
+:root[data-fui-gradients='1']:not([data-theme='dark']) .fluent-badge-icon[data-variant='soft'][data-tone='emerald'] .fluent-badge-layer--stroke path {
+  fill: url(#fui-grad-emerald);
+}
+:root[data-fui-gradients='1']:not([data-theme='dark']) .fluent-badge-icon[data-variant='soft'][data-tone='amber'] .fluent-badge-layer--stroke path {
+  fill: url(#fui-grad-amber);
+}
+:root[data-fui-gradients='1']:not([data-theme='dark']) .fluent-badge-icon[data-variant='soft'][data-tone='coral'] .fluent-badge-layer--stroke path {
+  fill: url(#fui-grad-coral);
+}
+:root[data-fui-gradients='1']:not([data-theme='dark']) .fluent-badge-icon[data-variant='soft'][data-tone='violet'] .fluent-badge-layer--stroke path {
+  fill: url(#fui-grad-violet);
+}
+:root[data-fui-gradients='1']:not([data-theme='dark']) .fluent-badge-icon[data-variant='soft'][data-tone='teal'] .fluent-badge-layer--stroke path {
+  fill: url(#fui-grad-teal);
+}
+:root[data-fui-gradients='1']:not([data-theme='dark']) .fluent-badge-icon[data-variant='soft'][data-tone='slate'] .fluent-badge-layer--stroke path {
+  fill: url(#fui-grad-slate);
+}
+:root[data-fui-gradients='1']:not([data-theme='dark']) .fluent-badge-icon[data-variant='soft'][data-tone='danger'] .fluent-badge-layer--stroke path {
+  fill: url(#fui-grad-danger);
+}
+
+/* Dark theme adjustments for crisp readability and gentle depth */
+:root[data-theme='dark'] .fluent-badge-icon {
+  --fui-badge-bg: color-mix(in srgb, var(--fui-badge-fg) 20%, transparent);
+  --fui-badge-bg-end: color-mix(in srgb, var(--fui-badge-fg) 10%, transparent);
+  --fui-badge-edge: color-mix(in srgb, var(--fui-badge-fg) 30%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
+}
+
+:root[data-theme='dark'] .fluent-badge-icon[data-tone='azure'] {
+  --fui-badge-fg: #60cdff;
+}
+
+:root[data-theme='dark'] .fluent-badge-icon[data-tone='emerald'] {
+  --fui-badge-fg: #4ad9ab;
+}
+
+:root[data-theme='dark'] .fluent-badge-icon[data-tone='amber'] {
+  --fui-badge-fg: #f5c35b;
+}
+
+:root[data-theme='dark'] .fluent-badge-icon[data-tone='coral'] {
+  --fui-badge-fg: #ff9488;
+}
+
+:root[data-theme='dark'] .fluent-badge-icon[data-tone='violet'] {
+  --fui-badge-fg: #bfb0ff;
+}
+
+:root[data-theme='dark'] .fluent-badge-icon[data-tone='teal'] {
+  --fui-badge-fg: #54dce8;
+}
+
+:root[data-theme='dark'] .fluent-badge-icon[data-tone='slate'] {
+  --fui-badge-fg: #b6c2d4;
+}
+
+:root[data-theme='dark'] .fluent-badge-icon[data-tone='danger'] {
+  --fui-badge-fg: #ff948a;
+}
+
+:root[data-theme='dark'] .fluent-badge-icon[data-variant='solid'] {
+  border-color: rgb(255 255 255 / 20%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), 0 4px 14px color-mix(in srgb, var(--accent, #4cc2ff) 26%, transparent);
+}

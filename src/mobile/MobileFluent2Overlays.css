@@ -1,0 +1,589 @@
+/* Fluent 2 styling for shared overlays & portals inside the mobile shell. */
+:root:has(.mobile-app-shell) :is(.overlay, .lightbox, .search-modal-backdrop) {
+  background: var(--f2-scrim);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root:has(.mobile-app-shell) :is(
+  .search-panel,
+  .fluent-dialog,
+  .popover.is-floating,
+  .context-menu.is-portal,
+  .text-selection-menu,
+  .inline-attachment-dialog
+) {
+  --bg-elevated: var(--f2-surface-elevated);
+  --bg-panel: var(--f2-surface-subtle);
+  --text: var(--f2-ink);
+  --text-secondary: var(--f2-ink-secondary);
+  --text-tertiary: var(--f2-ink-tertiary);
+  --stroke: var(--f2-stroke);
+  --stroke-strong: var(--f2-stroke-strong);
+  --hover: var(--f2-hover);
+  --accent: var(--f2-accent);
+  --accent-text: var(--f2-on-accent);
+  --accent-ink: var(--f2-accent);
+  border: 1px solid var(--f2-stroke-strong);
+  border-radius: var(--f2-radius-sheet);
+  background: var(--f2-surface-elevated);
+  color: var(--f2-ink);
+  box-shadow: var(--f2-shadow-flyout);
+  font-family: var(--f2-font);
+}
+
+:root:has(.mobile-app-shell) :is(.popover.is-floating, .context-menu.is-portal, .text-selection-menu) {
+  border-radius: var(--f2-radius-card);
+}
+
+:root:has(.mobile-app-shell) :is(.search-panel, .fluent-dialog, .popover, .context-menu) :is(.btn, .popover-item, .search-result, .menu-item, .icon-btn) {
+  border-radius: var(--f2-radius-control);
+}
+
+:root:has(.mobile-app-shell) :is(.overlay, .popover, .context-menu) .btn.primary {
+  color: var(--f2-on-accent);
+  background: linear-gradient(145deg, var(--f2-accent), var(--f2-accent-hover));
+  border-color: transparent;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--f2-accent) 26%, transparent);
+}
+
+:root:has(.mobile-app-shell) :is(.search-panel, .fluent-dialog) :is(.dialog-head, .search-footer) {
+  background: transparent;
+}
+
+:root:has(.mobile-app-shell) .search-panel .search-results {
+  background: transparent;
+}
+
+:root:has(.mobile-app-shell) .search-input-row input {
+  font: 400 16px/1.45 var(--f2-font);
+}
+
+:root:has(.mobile-app-shell) :is(.search-result-title, .dialog-head h2) {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+:root:has(.mobile-app-shell) :is(.toast, .lightbox-close) {
+  color: var(--f2-ink);
+  background: var(--f2-surface-elevated);
+  border: 1px solid var(--f2-stroke-strong);
+  border-radius: var(--f2-radius-card);
+  box-shadow: var(--f2-shadow-flyout);
+}
+
+:root:has(.mobile-app-shell) .lightbox-close {
+  top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 16px);
+  right: 16px;
+}
+
+:root:has(.mobile-app-shell) .lightbox-hud {
+  display: none;
+}
+
+:root:has(.mobile-app-shell) .toast {
+  top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 64px);
+  bottom: auto;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  border-radius: 999px;
+  padding: 8px 16px;
+  pointer-events: none;
+  animation: mobileToastDropIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+:root:has(.mobile-app-shell) .toast .toast-undo-btn {
+  pointer-events: auto;
+}
+
+@keyframes mobileToastDropIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+:root[data-theme='dark']:has(.mobile-app-shell) :is(.toast, .lightbox-close) {
+  color: var(--f2-ink);
+}
+
+:root:has(.mobile-app-shell) :is(.overlay, .popover.is-floating, .context-menu.is-portal, .lightbox) :is(button, input, textarea, select, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--f2-accent);
+  outline-offset: -2px;
+}
+
+/* Shared mobile prompt dialog: unified control sizing and visible keyboard-safe layout. */
+:root:has(.mobile-app-shell) .confirm-dialog .mobile-dialog-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--f2-stroke-strong);
+  border-radius: 12px;
+  background: var(--f2-surface-card);
+  color: var(--f2-ink);
+  font: 400 16px/1.4 var(--f2-font);
+  outline: none;
+}
+
+:root:has(.mobile-app-shell) .confirm-dialog .mobile-dialog-input:focus,
+:root:has(.mobile-app-shell) .confirm-dialog .mobile-dialog-input:focus-visible {
+  outline: none;
+  border-color: var(--f2-accent);
+  box-shadow: 0 0 0 3px var(--f2-accent-wash);
+}
+
+:root:has(.mobile-app-shell) .confirm-dialog .btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--f2-radius-pill);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root:has(.mobile-app-shell) .confirm-dialog .btn.danger {
+  color: var(--f2-danger);
+  background: var(--f2-danger-wash);
+  border: 1px solid color-mix(in srgb, var(--f2-danger) 28%, transparent);
+  box-shadow: none;
+}
+
+:root:has(.mobile-app-shell) .confirm-dialog .icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+}
+
+/* ---- Mobile PageLinkPicker Bottom Sheet ---- */
+.mobile-link-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(15, 23, 42, 0.42);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.mobile-link-picker-sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: min(82dvh, 640px);
+  display: flex;
+  flex-direction: column;
+  padding: 10px 16px calc(16px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  border-radius: 22px 22px 0 0;
+  background: var(--f2-surface-card, #ffffff);
+  color: var(--f2-ink, #111827);
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.18);
+  animation: mobileSheetSlideUp 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.mobile-link-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0 10px;
+}
+
+.mobile-link-picker-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--f2-ink, #111827);
+}
+
+.mobile-link-picker-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--f2-surface-subtle, rgba(0, 0, 0, 0.06));
+  color: var(--f2-ink, #111827);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.mobile-link-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--f2-stroke-strong, rgba(0, 0, 0, 0.12));
+  background: var(--f2-surface-subtle, rgba(0, 0, 0, 0.04));
+}
+
+.mobile-link-picker-search:focus-within {
+  border-color: var(--f2-accent, #2c7be5);
+  box-shadow: 0 0 0 3px var(--f2-accent-wash, rgba(44, 123, 229, 0.14));
+  background: var(--f2-surface-card, #ffffff);
+}
+
+.mobile-link-picker-search-icon {
+  color: var(--f2-ink-muted, #64748b);
+  flex: none;
+}
+
+.mobile-link-picker-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  background: transparent;
+  color: var(--f2-ink, #111827);
+  font: 400 15.5px/1.4 var(--f2-font, inherit);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.mobile-link-picker-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.mobile-link-picker-clear {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(100, 116, 139, 0.16);
+  color: var(--f2-ink-muted, #64748b);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.mobile-link-picker-count {
+  padding: 10px 4px 6px;
+  font-size: 12px;
+  color: var(--f2-ink-muted, #64748b);
+}
+
+.mobile-link-picker-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mobile-link-picker-item {
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--f2-surface-subtle, rgba(0, 0, 0, 0.03));
+  color: var(--f2-ink, #111827);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+}
+
+.mobile-link-picker-item:active {
+  background: var(--f2-accent-wash, rgba(44, 123, 229, 0.14));
+}
+
+.mobile-link-picker-item-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--f2-surface-card, #ffffff);
+  color: var(--f2-accent, #2c7be5);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.mobile-link-picker-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.mobile-link-picker-item-title {
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-link-picker-item-meta {
+  font-size: 12.5px;
+  color: var(--f2-ink-muted, #64748b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-link-picker-empty {
+  padding: 32px 12px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--f2-ink-muted, #64748b);
+}
+
+/* ---- Mobile Full-Screen TodoSummary ---- */
+.mobile-todo-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  background: var(--mobile-background, var(--f2-bg, #f4f5f7));
+  color: var(--f2-ink, #111827);
+}
+
+.mobile-todo-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px))) 14px 10px;
+  border-bottom: 1px solid var(--f2-stroke, rgba(0, 0, 0, 0.08));
+  background: var(--f2-surface-card, #ffffff);
+}
+
+.mobile-todo-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  flex: 1 1 auto;
+}
+
+.mobile-todo-badge {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--f2-ink-muted, #64748b);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--f2-surface-subtle, rgba(0, 0, 0, 0.05));
+}
+
+.mobile-todo-filters {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px 8px;
+}
+
+.mobile-todo-filter-pill {
+  flex: 1 1 0;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--f2-stroke, rgba(0, 0, 0, 0.1));
+  background: var(--f2-surface-card, #ffffff);
+  color: var(--f2-ink-muted, #64748b);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.mobile-todo-filter-pill.is-active {
+  background: var(--f2-accent, #2c7be5);
+  border-color: var(--f2-accent, #2c7be5);
+  color: var(--f2-on-accent, #ffffff);
+}
+
+.mobile-todo-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 14px calc(20px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mobile-todo-card {
+  width: 100%;
+  min-height: 58px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--f2-stroke, rgba(0, 0, 0, 0.07));
+  background: var(--f2-surface-card, #ffffff);
+  color: var(--f2-ink, #111827);
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  text-align: left;
+}
+
+.mobile-todo-card:active {
+  background: var(--f2-accent-wash, rgba(44, 123, 229, 0.1));
+}
+
+.mobile-todo-card.is-done {
+  opacity: 0.64;
+}
+
+.mobile-todo-card.is-done .mobile-todo-text {
+  text-decoration: line-through;
+}
+
+.mobile-todo-icon {
+  color: var(--f2-accent, #2c7be5);
+  margin-top: 1px;
+  flex: none;
+}
+
+.mobile-todo-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.mobile-todo-text {
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.mobile-todo-crumb {
+  font-size: 12.5px;
+  color: var(--f2-ink-muted, #64748b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-todo-empty {
+  padding: 48px 16px;
+  text-align: center;
+  font-size: 14.5px;
+  color: var(--f2-ink-muted, #64748b);
+}
+
+/* ---- Mobile Bottom Sheets for LockPromptDialog, PdfPrintoutDialog, EditLinkDialog ---- */
+.overlay.is-mobile-sheet-overlay {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.lock-prompt-dialog.is-mobile-sheet,
+.pdf-printout-dialog.is-mobile-sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 88dvh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 10px 18px calc(18px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  border-radius: 22px 22px 0 0;
+  background: var(--f2-surface-card, #ffffff);
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.18);
+  animation: mobileSheetSlideUp 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.lock-prompt-dialog.is-mobile-sheet .dialog-head,
+.pdf-printout-dialog.is-mobile-sheet .pdf-printout-head {
+  padding: 4px 0 12px;
+  border-bottom: 1px solid var(--f2-stroke, rgba(0, 0, 0, 0.08));
+}
+
+.lock-prompt-dialog.is-mobile-sheet .lock-prompt-form {
+  padding: 14px 0 0;
+  gap: 14px;
+}
+
+.lock-prompt-dialog.is-mobile-sheet .lock-field input,
+.pdf-printout-dialog.is-mobile-sheet .pdf-printout-range input,
+.inline-link-editor.is-mobile-sheet .link-field input {
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--f2-stroke-strong, rgba(0, 0, 0, 0.14));
+  border-radius: 12px;
+  background: var(--f2-surface-subtle, rgba(0, 0, 0, 0.03));
+  color: var(--f2-ink, #111827);
+  font: 400 16px/1.4 var(--f2-font, inherit);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.lock-prompt-dialog.is-mobile-sheet .lock-field input:focus,
+.pdf-printout-dialog.is-mobile-sheet .pdf-printout-range input:focus,
+.inline-link-editor.is-mobile-sheet .link-field input:focus {
+  border-color: var(--f2-accent, #2c7be5);
+  background: var(--f2-surface-card, #ffffff);
+  box-shadow: 0 0 0 3px var(--f2-accent-wash, rgba(44, 123, 229, 0.14));
+}
+
+.lock-prompt-dialog.is-mobile-sheet .lock-prompt-actions,
+.inline-link-editor.is-mobile-sheet .link-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.lock-prompt-dialog.is-mobile-sheet .lock-prompt-actions .btn,
+.pdf-printout-dialog.is-mobile-sheet .btn,
+.inline-link-editor.is-mobile-sheet .link-actions .btn {
+  flex: 1 1 0;
+  min-height: 44px;
+  border-radius: 999px;
+  font-size: 14.5px;
+  font-weight: 600;
+  justify-content: center;
+}
+
+.menu-scrim.is-mobile-sheet-scrim {
+  background: rgba(15, 23, 42, 0.42);
+}
+
+.inline-link-editor.is-mobile-sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  left: 0 !important;
+  top: auto !important;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 16px 18px calc(18px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  border-radius: 22px 22px 0 0;
+  border: 0;
+  background: var(--f2-surface-card, #ffffff);
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.18);
+  gap: 12px;
+  z-index: 125;
+  animation: mobileSheetSlideUp 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.inline-link-editor.is-mobile-sheet .inline-link-editor-head {
+  font-size: 16.5px;
+  font-weight: 700;
+  padding-bottom: 4px;
+}
+
+@keyframes mobileSheetSlideUp {
+  from {
+    opacity: 0.7;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:has(.mobile-app-shell) :is(.overlay, .search-panel, .fluent-dialog, .toast, .lightbox, .mobile-link-picker-sheet, .lock-prompt-dialog.is-mobile-sheet, .pdf-printout-dialog.is-mobile-sheet, .inline-link-editor.is-mobile-sheet) {
+    animation-duration: 1ms;
+  }
+}

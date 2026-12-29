@@ -1,0 +1,14 @@
+{
+  "appId": "com.xingyuenote.notes",
+  "appName": "星月笔记",
+  "webDir": "dist",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#f3f3f3"
+  }
+}

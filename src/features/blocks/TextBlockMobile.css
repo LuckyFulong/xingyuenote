@@ -1,0 +1,141 @@
+.is-mobile-text-block .block-editable .todo {
+  box-sizing: border-box;
+  width: 28px;
+  height: 24px;
+  margin-inline-end: 3px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  vertical-align: -6px;
+}
+
+.is-mobile-text-block .block-editable .todo::before {
+  content: '';
+  position: absolute;
+  inset: 3px 5px;
+  border: 1.5px solid var(--mobile-accent-ink, var(--accent));
+  border-radius: 50%;
+}
+
+.is-mobile-text-block .block-editable .todo[data-checked='true']::before {
+  background: var(--mobile-accent-solid, var(--accent));
+}
+
+.is-mobile-text-block .block-editable .todo[data-checked='true'] { background: transparent; }
+
+.is-mobile-text-block .block-editable .todo[data-checked='true']::after {
+  box-sizing: content-box;
+  left: 11px;
+  top: 5px;
+  width: 4px;
+  height: 9px;
+  border-color: var(--mobile-on-accent, var(--accent-text));
+}
+
+.is-mobile-text-block .block-editable .todo:focus-visible {
+  outline: 2px solid var(--mobile-accent-ink, var(--accent));
+  outline-offset: -3px;
+}
+
+.is-mobile-text-block .block-editable :is(p, div, li, h1, h2, h3, h4, h5, h6, td, th, blockquote):has(> .todo) {
+  line-height: 1.48;
+  margin-block-end: 4px;
+}
+
+.is-mobile-text-block .block-editable :is(p, div, li, h1, h2, h3, h4, h5, h6, td, th, blockquote):has(> .todo[data-checked='true']) {
+  color: var(--mobile-task-done, #888b8d);
+  text-decoration: line-through;
+}
+
+:root[data-theme='dark'] .mobile-app-shell { --mobile-task-done: #aaa8a4; }
+
+.is-mobile-text-block .block-editable :is(p, div, li, h1, h2, h3, h4, h5, h6, td, th, blockquote):has(> .todo[data-checked='true']) :is(span:not(.todo), strong, b, em, i, a, font, u, code) {
+  color: inherit !important;
+}
+
+.is-mobile-text-block .prose img[data-asset-id] { margin-block: 3px; }
+.is-mobile-text-block .block-editable :is(p, div):has(> img[data-asset-id]) { margin-block-end: 4px; }
+
+.is-mobile-text-block .block-editable table.inline-table::after {
+  /* Desktop resize chrome can cover the rightmost editable cell on touch. */
+  display: none;
+}
+
+.is-mobile-text-block .block-editable table.inline-table:hover {
+  box-shadow: none;
+}
+
+.is-mobile-text-block .inline-table-wrap[data-mobile-inline-table-scroll] {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.is-mobile-text-block .block-editable .inline-table-wrap > table.inline-table {
+  display: table;
+  max-width: none !important; /* Wide stored widths scroll inside the wrapper. */
+}
+
+.is-mobile-text-block .block-editable .inline-table-wrap.is-compact > table.inline-table {
+  max-width: 100% !important;
+}
+
+.is-mobile-text-block .block-editable .inline-table-wrap + p:has(> br:only-child) {
+  min-height: 32px;
+}
+
+.is-mobile-text-block.has-mobile-inline-action {
+  min-height: 88px;
+}
+
+.mobile-inline-anchor {
+  position: absolute;
+  inset-inline-end: 0;
+  z-index: 6;
+}
+
+.mobile-inline-action-trigger {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--mobile-rule, var(--stroke));
+  border-radius: 11px;
+  background: var(--mobile-paper, var(--bg-panel));
+  color: var(--mobile-accent-ink, var(--text));
+  box-shadow: 0 2px 7px rgb(30 24 15 / 12%);
+}
+
+.mobile-inline-menu {
+  display: grid;
+  min-width: min(210px, calc(100vw - 20px));
+  color: var(--text);
+}
+
+.mobile-inline-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  text-align: start;
+}
+
+.mobile-inline-menu button:is(:hover, :focus-visible) {
+  background: var(--hover);
+}
+
+.mobile-inline-menu button:disabled {
+  opacity: .45;
+}
+
+.mobile-inline-menu button[aria-pressed='true'] {
+  background: var(--hover);
+  color: var(--accent-ink);
+}
+
+.mobile-inline-menu button.is-danger {
+  color: var(--danger, #a13527);
+}

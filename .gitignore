@@ -1,0 +1,28 @@
+node_modules/
+dist/
+.shots/
+.mcp-trash/
+*.local
+.DS_Store
+src-tauri/target/
+src-tauri/gen/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+
+# 第三方参考项目（本地对照用，不是本仓库的代码）
+参考别人项目/
+
+# 本地打包产物与签名密钥
+release/
+android/keystore.properties
+*.jks
+*.keystore
+browser-extension/dist/
+browser-extension/dist-store/
+
+# 本地大体积压测数据文件、宣传视频工程与本地开发索引（不提交至开源仓库）
+stress-test-*.json
+video/
+ARCHITECTURE.md

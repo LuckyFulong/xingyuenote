@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>星月网页剪辑</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="clipper-shell">
+      <header class="clipper-head">
+        <div class="clipper-brand">
+          <img src="icons/32x32.png" alt="星月笔记" width="20" height="20" />
+          <span>星月网页剪辑</span>
+        </div>
+        <div class="clipper-head-actions">
+          <span id="status-pill" class="status-pill is-offline">检测连接中…</span>
+          <button id="btn-recheck" type="button" class="btn-icon" title="重新检测星月笔记桌面端是否正在运行">重新检测</button>
+          <button id="btn-open-app" type="button" class="btn-icon" title="切回星月笔记窗口" hidden>打开应用</button>
+        </div>
+      </header>
+
+      <section class="mode-bar" aria-label="剪辑模式">
+        <button type="button" class="mode-btn is-active" data-mode="article" aria-pressed="true">文章正文</button>
+        <button type="button" class="mode-btn" data-mode="selection" aria-pressed="false">划词选区</button>
+        <button type="button" class="mode-btn" data-mode="bookmark" aria-pressed="false">书签卡片</button>
+        <button type="button" id="btn-picker" class="mode-btn is-action" title="在网页上点击选择任意区块">点选模块</button>
+        <button type="button" id="btn-region" class="mode-btn is-action" title="框选网页区域截图 (Alt+Shift+S)">区域截图</button>
+        <button type="button" id="btn-fullpage" class="mode-btn is-action" title="滚动截取整个网页，按屏分页无损高清组合保存">整页截图</button>
+      </section>
+
+      <div id="warning-banner" class="warning-banner" role="alert" hidden></div>
+
+      <section class="preview-card">
+        <div class="preview-meta">
+          <span id="adapter-badge" class="meta-badge">通用智能正文</span>
+          <span id="image-count" class="meta-info"></span>
+        </div>
+        <div id="preview-snippet" class="preview-snippet">正在解析当前网页内容…</div>
+      </section>
+
+      <section class="form-grid">
+        <label class="field">
+          <span>笔记标题</span>
+          <input id="input-title" type="text" maxlength="200" placeholder="输入笔记标题" />
+        </label>
+
+        <label class="field">
+          <span>标签（逗号或空格分隔）</span>
+          <input id="input-tags" type="text" placeholder="例如：技术, 参考资料" />
+        </label>
+
+        <div class="target-row">
+          <label class="field">
+            <span>笔记本</span>
+            <select id="select-notebook"></select>
+          </label>
+          <label class="field">
+            <span>分节</span>
+            <select id="select-section"></select>
+          </label>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="check-append" type="checkbox" />
+          <span id="append-label">追加到当前打开页面</span>
+        </label>
+      </section>
+
+      <div id="result-banner" class="result-banner" role="status" aria-live="polite" hidden></div>
+
+      <section id="offline-queue-bar" class="offline-queue-bar" hidden>
+        <span id="offline-queue-text" class="offline-queue-text">离线待发：0 条</span>
+        <div class="offline-queue-actions">
+          <button id="btn-flush-queue" type="button" class="btn-icon">立即发送</button>
+          <button id="btn-clear-queue" type="button" class="btn-icon">清空</button>
+        </div>
+      </section>
+
+      <footer class="clipper-foot">
+        <button id="btn-export-md" type="button" class="btn secondary" title="导出为 Markdown 文件以备手动导入">导出 MD</button>
+        <button id="btn-queue-offline" type="button" class="btn secondary" title="桌面端未启动时暂存到本地离线队列" hidden>暂存离线</button>
+        <button id="btn-save" type="button" class="btn primary" disabled>正在检测桌面端…</button>
+      </footer>
+    </div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,68 @@
+// Run against a disposable Chrome profile with CDP_PORT set.
+const port = Number(process.env.CDP_PORT || 9335);
+const url = process.argv[2] || 'http://127.0.0.1:5174/';
+const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(x => x.type === 'page');
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise(resolve => ws.addEventListener('open', resolve, { once: true }));
+let id = 0;
+const pending = new Map();
+ws.addEventListener('message', event => {
+  const message = JSON.parse(event.data);
+  if (!pending.has(message.id)) return;
+  const [resolve, reject] = pending.get(message.id);
+  pending.delete(message.id);
+  message.error ? reject(Error(JSON.stringify(message.error))) : resolve(message.result);
+});
+const send = (method, params = {}) => new Promise((resolve, reject) => { const n = ++id; pending.set(n, [resolve, reject]); ws.send(JSON.stringify({ id: n, method, params })); });
+const run = async expression => { const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description); return result.result.value; };
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+await send('Page.navigate', { url });
+await pause(1800);
+const result = await run(`(async () => {
+ const sleep = ms => new Promise(r => setTimeout(r, ms));
+ const s = window.__mynote.store.getState();
+ const legacy = s.blocks.find(b => b.type === 'text' && b.table);
+ const id = s.addTextBlock(s.currentPageId, 30, 30);
+ await sleep(150);
+ const host = document.querySelector('[data-block-id="' + id + '"] .block-editable');
+ host.focus();
+ document.execCommand('insertHTML', false, '<p>before<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></p><table class="inline-table" style="width:520px"><tbody><tr><td>longunbrokenwordlongunbrokenwordlongunbrokenword</td><td>two</td><td>three</td></tr></tbody></table><p>after</p>');
+ host.dispatchEvent(new Event('input', {bubbles:true}));
+ await sleep(200);
+ const widths = [];
+ for (const width of [300, 700, 180, 700]) {
+   window.__mynote.store.getState().resizeBlock(id, width);
+   await sleep(100);
+   const table = host.querySelector('table');
+   widths.push({host: host.getBoundingClientRect().width, table: table.getBoundingClientRect().width, preferred: table.style.width});
+ }
+ const table = host.querySelector('table');
+ const first = table.rows[0].cells[0];
+ const firstRect = first.getBoundingClientRect();
+ first.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true, cancelable:true, button:0, clientX:firstRect.right-1, clientY:firstRect.top+10}));
+ window.dispatchEvent(new PointerEvent('pointermove', {bubbles:true, clientX:firstRect.right+39}));
+ window.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
+ await sleep(100);
+ const columnGrowth = first.getBoundingClientRect().width - firstRect.width;
+ const rect = table.getBoundingClientRect();
+ table.querySelector('td:last-child').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true, cancelable:true, button:0, clientX:rect.right-2, clientY:rect.top+10}));
+ window.dispatchEvent(new PointerEvent('pointermove', {bubbles:true, clientX:rect.right-102}));
+ window.dispatchEvent(new PointerEvent('pointermove', {bubbles:true, clientX:rect.right-202}));
+ window.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
+ await sleep(150);
+ const dragged = parseFloat(table.style.width);
+ window.__mynote.store.getState().resizeBlock(id, 180); await sleep(100);
+ const narrow = table.getBoundingClientRect().width;
+ window.__mynote.store.getState().resizeBlock(id, 700); await sleep(100);
+ const restored = table.getBoundingClientRect().width;
+ return {id, legacy:!!legacy, widths, dragged, narrow, restored, columnGrowth, html:window.__mynote.store.getState().blocks.find(b => b.id === id).html};
+})()`);
+await pause(1200);
+await send('Page.reload');
+await pause(1500);
+const persisted = await run(`(() => { const b = window.__mynote.store.getState().blocks.find(b => b.id === '${result.id}'); const t = document.querySelector('[data-block-id="${result.id}"] table'); return {html:b?.html, width:t?.getBoundingClientRect().width}; })()`);
+console.log(JSON.stringify(result, null, 2));
+console.log('Reload:', JSON.stringify(persisted));
+const ok = result.legacy && result.widths.every(x => x.table <= x.host + 1) && Math.abs(result.widths[1].table - 520) < 2 && Math.abs(result.widths[3].table - 520) < 2 && Math.abs(result.dragged - 320) < 3 && result.narrow <= 180 && Math.abs(result.restored - 320) < 3 && result.columnGrowth > 30 && result.html.includes('before') && result.html.includes('after') && result.html.includes('<img') && persisted.html?.includes('width: 320px') && persisted.html?.includes('<colgroup>') && Math.abs(persisted.width - 320) < 3;
+ws.close();
+if (!ok) process.exitCode = 1;

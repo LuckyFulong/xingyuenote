@@ -1,0 +1,47 @@
+// Uses a disposable Chrome profile with the remote debugging port enabled.
+const port = Number(process.env.CDP_PORT || 9337);
+const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(x => x.type === 'page');
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise(resolve => ws.addEventListener('open', resolve, { once: true }));
+const pending = new Map(); let seq = 0;
+ws.addEventListener('message', event => { const m = JSON.parse(event.data); if (!pending.has(m.id)) return; const [resolve, reject] = pending.get(m.id); pending.delete(m.id); m.error ? reject(Error(JSON.stringify(m.error))) : resolve(m.result); });
+const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, [resolve, reject]); ws.send(JSON.stringify({ id, method, params })); });
+const run = async expression => { const r = await send('Runtime.evaluate', { expression, awaitPromise:true, returnByValue:true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description); return r.result.value; };
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail}`); if (!ok) process.exitCode = 1; };
+const mouse = (type, p, extra = {}) => send('Input.dispatchMouseEvent', { type, x:p.x, y:p.y, ...extra });
+const click = async p => { await mouse('mouseMoved',p); await mouse('mousePressed',p,{button:'left',clickCount:1}); await mouse('mouseReleased',p,{button:'left',clickCount:1}); await wait(150); };
+const shortcut = async key => { await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Control',code:'ControlLeft',modifiers:2}); await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code:`Key${key.toUpperCase()}`,modifiers:2}); await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:`Key${key.toUpperCase()}`,modifiers:2}); await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Control',code:'ControlLeft',modifiers:0}); await wait(250); };
+await send('Emulation.setDeviceMetricsOverride',{width:1400,height:900,deviceScaleFactor:1,mobile:false});
+await send('Page.navigate',{url:process.argv[2] || 'http://127.0.0.1:5174/'}); await wait(1800);
+await run(`window.__mynote.store.getState().setZoom(1)`);
+await run(`document.querySelector('.canvas-scroll').scrollTo(0, 0)`);
+await wait(250);
+const ids = await run(`(async () => {const s=window.__mynote.store.getState(); const a=s.addTextBlock(s.currentPageId,30,30); const b=s.addTextBlock(s.currentPageId,520,30); s.updateBlock(a,{html:'<p>source before</p><table class="inline-table has-header" style="width:300px"><tbody><tr><td>one</td><td>two</td></tr><tr><td>three</td><td>four</td></tr></tbody></table><p>source after</p>'});s.updateBlock(b,{html:'<p>destination text</p>'}); await new Promise(r=>setTimeout(r,300)); return {a,b};})()`);
+const point = (id,selector) => run(`(() => {const r=document.querySelector('[data-block-id="${id}"] ${selector}').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+await click(await point(ids.a,'table tr:first-child td:first-child'));
+await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Shift',code:'ShiftLeft',modifiers:8});
+const end = await point(ids.a,'table tr:last-child td:last-child');
+await mouse('mousePressed',end,{button:'left',clickCount:1,modifiers:8}); await mouse('mouseReleased',end,{button:'left',clickCount:1,modifiers:8});
+await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Shift',code:'ShiftLeft',modifiers:0}); await wait(200);
+check('whole table selected', await run(`document.querySelectorAll('[data-block-id="${ids.a}"] [data-table-picked]').length===4`));
+await shortcut('x');
+let info = await run(`(() => {const s=window.__mynote.store.getState();const b=s.blocks.find(b=>b.id==='${ids.a}');return {html:b?.html, source:s.clipboardSource, count:s.blocks.length};})()`);
+check('cut removes table only and keeps source text', info.html?.includes('source before') && info.html.includes('source after') && !info.html.includes('<table') && info.source==='table',JSON.stringify(info));
+await click(await point(ids.b,'.block-editable p'));
+await shortcut('v');
+info = await run(`(() => {const s=window.__mynote.store.getState();return {html:s.blocks.find(b=>b.id==='${ids.b}')?.html, count:s.blocks.length};})()`);
+check('paste inserts table inside existing text container', info.count>0 && info.html?.includes('destination text') && info.html.includes('one') && info.html.includes('four') && info.html.includes('<table'),JSON.stringify(info));
+await wait(1200); await send('Page.reload'); await wait(1600);
+check('cut and paste survive reload',await run(`(() => {const s=window.__mynote.store.getState();return !s.blocks.find(b=>b.id==='${ids.a}').html.includes('<table') && s.blocks.find(b=>b.id==='${ids.b}').html.includes('four');})()`));
+await click(await point(ids.b,'table tr:first-child td:first-child'));
+await shortcut('x');
+info = await run(`(() => {const s=window.__mynote.store.getState();const b=s.blocks.find(b=>b.id==='${ids.b}');return {html:b?.html,clipboard:s.clipboardTable};})()`);
+check('cutting one selected cell keeps the table and surrounding text', info.html?.includes('destination text') && info.html.includes('<table') && !info.html.includes('one') && info.html.includes('four') && info.clipboard?.includes('one'),JSON.stringify(info));
+for (const zoom of [0.5,1,1.5]) {
+  await run(`window.__mynote.store.getState().setZoom(${zoom})`); await wait(300);
+  const geo = await run(`(() => {const sc=document.querySelector('.canvas-scroll'), s=document.querySelector('.canvas-surface');sc.scrollLeft=sc.scrollWidth;sc.scrollTop=sc.scrollHeight;const a=sc.getBoundingClientRect(),b=s.getBoundingClientRect();return {view:{left:a.left,top:a.top,right:a.right,bottom:a.bottom},surface:{left:b.left,top:b.top,right:b.right,bottom:b.bottom},scroll:{width:sc.scrollWidth,height:sc.scrollHeight}}})()`);
+  check(`canvas fills viewport at scroll end zoom ${zoom}`,geo.surface.right>=geo.view.right-1 && geo.surface.bottom>=geo.view.bottom-1,JSON.stringify(geo));
+}
+await run(`window.__mynote.store.getState().setZoom(1)`);
+ws.close();

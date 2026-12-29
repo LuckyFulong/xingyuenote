@@ -1,0 +1,214 @@
+name: Release (Windows + Android + Extension)
+
+on:
+  push:
+    tags:
+      - 'v*'          # Combined release: Windows + Android + Browser Extension
+      - 'desktop-v*'  # Windows PC only
+      - 'android-v*'  # Android APK only (does not overwrite PC latest.json)
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      build_desktop: ${{ steps.flags.outputs.build_desktop }}
+      build_android: ${{ steps.flags.outputs.build_android }}
+      build_extension: ${{ steps.flags.outputs.build_extension }}
+      is_android_only: ${{ steps.flags.outputs.is_android_only }}
+      tag: ${{ steps.flags.outputs.tag }}
+    steps:
+      - id: flags
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == desktop-v* ]]; then
+            echo "build_desktop=true" >> "$GITHUB_OUTPUT"
+            echo "build_android=false" >> "$GITHUB_OUTPUT"
+            echo "build_extension=false" >> "$GITHUB_OUTPUT"
+            echo "is_android_only=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$TAG" == android-v* ]]; then
+            echo "build_desktop=false" >> "$GITHUB_OUTPUT"
+            echo "build_android=true" >> "$GITHUB_OUTPUT"
+            echo "build_extension=false" >> "$GITHUB_OUTPUT"
+            echo "is_android_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_desktop=true" >> "$GITHUB_OUTPUT"
+            echo "build_android=true" >> "$GITHUB_OUTPUT"
+            echo "build_extension=true" >> "$GITHUB_OUTPUT"
+            echo "is_android_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-windows:
+    needs: plan
+    if: needs.plan.outputs.build_desktop == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Windows NSIS installer & updater signature
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_ONEDRIVE_CLIENT_ID: ${{ secrets.VITE_ONEDRIVE_CLIENT_ID }}
+        run: pnpm tauri build
+
+      - name: Publish Windows installer, latest.json & browser extension
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ needs.plan.outputs.tag }}"
+          $repo = "${{ github.repository }}"
+          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $notes = "查看下方附件下载对应平台的安装包。PC 端支持应用内自动更新。"
+
+          $exe = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          $sig = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe.sig" | Select-Object -First 1
+          if (-not $exe) { throw "NSIS installer .exe not found" }
+          if (-not $sig) { throw "NSIS updater signature .sig not found" }
+
+          $exeName = "XingYueNote_${ver}_x64-setup.exe"
+          $sigName = "XingYueNote_${ver}_x64-setup.exe.sig"
+          Copy-Item $exe.FullName $exeName -Force
+          Copy-Item $sig.FullName $sigName -Force
+
+          $signature = (Get-Content $sig.FullName -Raw).Trim()
+          if (-not $signature) { throw "Updater signature file is empty" }
+
+          $downloadUrl = "https://github.com/$repo/releases/download/$tag/$exeName"
+          $latestObj = [ordered]@{
+            version = $ver
+            notes = $notes
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{
+              "windows-x86_64" = [ordered]@{
+                signature = $signature
+                url = $downloadUrl
+              }
+            }
+          }
+          $latestJson = $latestObj | ConvertTo-Json -Depth 5
+          [System.IO.File]::WriteAllText(
+            (Join-Path (Get-Location) "latest.json"),
+            $latestJson,
+            [System.Text.UTF8Encoding]::new($false)
+          )
+
+          $assets = @($exeName, $sigName, "latest.json")
+          if ("${{ needs.plan.outputs.build_extension }}" -eq "true") {
+            pnpm run ext:build
+            $zipPath = "xingyuenote-browser-extension-$tag.zip"
+            Compress-Archive -Path "browser-extension/dist/*" -DestinationPath $zipPath -Force
+            $assets += $zipPath
+          }
+
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          gh release view "$tag" *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevEap
+          if ($releaseExists) {
+            gh release delete "$tag" --yes
+            if ($LASTEXITCODE -ne 0) { throw "Failed to delete existing release $tag" }
+          }
+          gh release create "$tag" @assets --title "星月笔记 $tag" --notes $notes --latest
+          if ($LASTEXITCODE -ne 0) { throw "Failed to create release $tag" }
+
+  build-android:
+    needs: [plan, build-windows]
+    if: always() && needs.plan.outputs.build_android == 'true' && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies & sync Capacitor Android
+        env:
+          VITE_ONEDRIVE_CLIENT_ID: ${{ secrets.VITE_ONEDRIVE_CLIENT_ID }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          npx cap sync android
+
+      - name: Decode Android release keystore
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/xingyuenote-release.jks"
+          echo "XINGYUENOTE_KEYSTORE_FILE=$RUNNER_TEMP/xingyuenote-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build Android Release APK
+        working-directory: android
+        env:
+          XINGYUENOTE_KEYSTORE_PASSWORD: ${{ secrets.XINGYUENOTE_KEYSTORE_PASSWORD }}
+          XINGYUENOTE_KEY_ALIAS: ${{ secrets.XINGYUENOTE_KEY_ALIAS }}
+          XINGYUENOTE_KEY_PASSWORD: ${{ secrets.XINGYUENOTE_KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease
+
+      - name: Upload Android APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ needs.plan.outputs.tag }}"
+          APK_SRC=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_SRC" ]; then
+            echo "No release APK found"
+            exit 1
+          fi
+          APK_DEST="xingyuenote-android-${TAG}.apk"
+          cp "$APK_SRC" "$APK_DEST"
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "${{ needs.plan.outputs.is_android_only }}" = "true" ]; then
+              gh release create "$TAG" "$APK_DEST" \
+                --title "星月笔记 Android ${TAG}" \
+                --notes "安卓端更新安装包（支持应用内自动检查更新与覆盖安装）。" \
+                --latest=false
+            else
+              gh release create "$TAG" "$APK_DEST" \
+                --title "星月笔记 ${TAG}" \
+                --notes "查看下方附件下载安装包。"
+            fi
+          else
+            gh release upload "$TAG" "$APK_DEST" --clobber
+          fi

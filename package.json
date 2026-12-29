@@ -1,0 +1,47 @@
+{
+  "name": "xingyuenote",
+  "version": "1.0.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "XingYueNote (星月笔记) - a OneNote-style freeform rich text notebook with a Windows 11 Fluent UI",
+  "scripts": {
+    "dev": "vite",
+    "dev:lan": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "build:desktop": "pnpm build && pnpm run ext:build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "node tools/test-runner.mjs unit",
+    "test:browser": "node tools/test-runner.mjs browser",
+    "test": "node tools/test-runner.mjs all",
+    "bench:large": "node --experimental-strip-types tools/bench-large-library.mjs",
+    "ext:typecheck": "tsc --noEmit -p browser-extension/tsconfig.json",
+    "ext:build": "tsc --noEmit -p browser-extension/tsconfig.json && node tools/build-extension.mjs",
+    "ext:build:store": "tsc --noEmit -p browser-extension/tsconfig.json && node tools/build-extension.mjs --store",
+    "tauri": "tauri",
+    "cap:sync": "pnpm build && cap sync android",
+    "android:apk": "pnpm run cap:sync && cd android && gradlew.bat assembleDebug --init-script init-mirrors.gradle",
+    "android:release-apk": "pnpm run cap:sync && cd android && gradlew.bat assembleRelease --init-script init-mirrors.gradle",
+    "android:dev-apk": "node tools/android-dev.mjs dev-apk",
+    "android:reverse": "node tools/android-dev.mjs reverse"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@fluentui/react-icons": "^2.0.348",
+    "docx": "^9.16.2",
+    "mathlive": "0.111.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zustand": "^4.5.5"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.21"
+  }
+}

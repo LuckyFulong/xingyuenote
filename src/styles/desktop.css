@@ -1,0 +1,647 @@
+/* Desktop-only layout, navigation, section tabs, canvas & snap guides */
+/* ==========================================================================
+   Notebook navigation
+   ========================================================================== */
+
+.notebook-navigation {
+  flex: 0 0 33px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--stroke);
+}
+
+.notebook-picker {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 208px;
+}
+
+.notebook-picker-trigger,
+.notebook-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  max-width: 100%;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.notebook-picker-trigger svg,
+.notebook-picker-option svg {
+  flex: none;
+}
+
+.notebook-picker-trigger span,
+.notebook-picker-option span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notebook-picker-trigger:hover,
+.notebook-picker-trigger[aria-expanded='true'],
+.notebook-picker-option:hover {
+  background: var(--hover);
+}
+
+.notebook-picker-list {
+  display: grid;
+  width: 224px;
+  max-width: 100%;
+  gap: 2px;
+}
+
+.notebook-picker-option span { flex: 1; }
+.notebook-picker-option[aria-current='true'] {
+  background: var(--selection);
+  color: var(--accent-ink);
+}
+
+.notebook-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.notebook-picker-row .notebook-picker-option {
+  flex: 1;
+  min-width: 0;
+}
+.notebook-picker-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  color: var(--text-secondary);
+  opacity: 0;
+}
+.notebook-picker-row:hover .notebook-picker-more,
+.notebook-picker-row:focus-within .notebook-picker-more,
+.notebook-picker-more:focus-visible {
+  opacity: 1;
+}
+.notebook-picker-more:hover { background: var(--hover); }
+@media (hover: none), (max-width: 680px) {
+  .notebook-picker-more { opacity: 1; width: 34px; height: 34px; }
+}
+
+/* ==========================================================================
+   In-page title band (OneNote style) + canvas
+   ========================================================================== */
+
+.page-title-band {
+  position: relative;
+  min-height: 96px;
+  height: auto;
+  padding: 18px 26px 14px;
+  box-sizing: border-box;
+  user-select: none;
+}
+
+.page-title-input {
+  display: block;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  padding: 0 260px 0 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  outline: none;
+  font-size: 26px;
+  line-height: 38px;
+  font-weight: 650;
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+  color: var(--text);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
+}
+
+.page-title-input.is-readonly {
+  cursor: default;
+  user-select: text;
+}
+
+.page-title-input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.page-title-input:hover,
+.page-title-input:focus {
+  background: transparent;
+  border-color: transparent;
+}
+
+.desktop-ribbon-slot {
+  position: relative;
+}
+
+.desktop-ribbon-slot.is-read-mode {
+  opacity: 0.55;
+  pointer-events: none;
+  user-select: none;
+}
+
+.desktop-ribbon-slot.is-read-mode::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.page-title-details {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 22px;
+  height: auto;
+  margin-top: 2px;
+}
+
+.page-title-meta {
+  min-width: 0;
+  height: 18px;
+  line-height: 16px;
+  padding: 1px 5px 1px 3px;
+  margin-left: -3px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  cursor: text;
+  user-select: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  background: transparent;
+  font-family: var(--font);
+  text-align: left;
+}
+
+.page-title-meta:hover {
+  background: var(--hover);
+  color: var(--text-secondary);
+}
+
+.page-title-date-input {
+  display: inline-block;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 12px;
+  color-scheme: inherit;
+  outline: none;
+}
+
+.page-title-date-input:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.page-title-rule {
+  position: absolute;
+  left: 26px;
+  right: 26px;
+  bottom: 6px;
+  height: 1px;
+  background: var(--stroke);
+}
+
+.canvas-scroll {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+  background: var(--paper);
+  /* A hidden scrollbar keeps the paper flush with the edges; the wheel still
+     scrolls, and the canvas is a freeform surface rather than a document. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.canvas-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* Fixed logical size; the surface inside is CSS-scaled by the zoom level. */
+.canvas-zoomer {
+  position: relative;
+  padding: 0;
+  box-sizing: border-box;
+  overflow: clip;
+}
+
+/* The paper fills the whole scroll area — no desk-colour slivers. */
+.canvas-zoomer .canvas-surface {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.canvas-surface {
+  position: relative;
+  margin: 4px 24px 120px;
+  background: var(--paper);
+  border-radius: 10px;
+  box-shadow: var(--shadow-1);
+  border: 1px solid var(--stroke);
+  background-repeat: repeat;
+  background-position: 0 0;
+}
+
+.canvas-surface[data-paper='ruled'] {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 35px,
+    var(--rule-line) 35px,
+    var(--rule-line) 36px
+  );
+  background-position: 0 34px;
+}
+
+.canvas-surface[data-paper='grid'] {
+  background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent 35px,
+      var(--rule-line) 35px,
+      var(--rule-line) 36px
+    ),
+    repeating-linear-gradient(
+      to right,
+      transparent 0,
+      transparent 35px,
+      var(--rule-line) 35px,
+      var(--rule-line) 36px
+    );
+  background-position: 0 34px, 23px 0;
+}
+
+.canvas-surface[data-paper='dots'] {
+  background-image: radial-gradient(var(--rule-dot) 1px, transparent 1.2px);
+  background-size: 24px 24px;
+  background-position: 11px 10px;
+}
+
+.canvas-hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  color: var(--text-tertiary);
+}
+.canvas-hint p {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+.canvas-hint span {
+  font-size: 12.5px;
+}
+
+.canvas-empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--text-tertiary);
+  background: var(--desk);
+}
+.canvas-empty-state h2 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin: 8px 0 0;
+}
+.canvas-empty-state p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.empty-illustration {
+  width: 84px;
+  height: 84px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-1);
+  color: var(--accent-ink);
+}
+
+/* ==========================================================================
+   Section tabs (horizontal, OneNote style)
+   ========================================================================== */
+
+.section-tabs {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  position: relative;
+  z-index: 30;
+}
+
+.section-tab-scroll {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 2px;
+}
+
+.section-tabs-utilities {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 10px;
+  padding-right: 4px;
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.section-tab-scroll::-webkit-scrollbar {
+  height: 0;
+}
+
+.section-tab {
+  --tab-padding: 11px;
+  --tab-gap: 6px;
+  --tab-dot: 7px;
+  flex: 0 0 auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tab-gap);
+  height: 25px;
+  padding: 0 var(--tab-padding);
+  min-width: calc(4em + var(--tab-padding) * 2 + var(--tab-gap) + var(--tab-dot) + 2px);
+  max-width: 188px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border: 1px solid color-mix(in srgb, var(--tab-color, var(--stroke)) 22%, var(--stroke));
+  border-radius: 6px;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  background: color-mix(in srgb, var(--tab-color, transparent) 9%, var(--bg-panel));
+}
+
+.section-tab:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--tab-color, var(--accent)) 16%, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--tab-color, var(--accent)) 42%, var(--stroke));
+}
+
+.section-tab.is-active {
+  color: var(--text);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--tab-color, var(--accent)) 14%, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--tab-color, var(--accent)) 56%, var(--stroke-strong));
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--tab-color, #000) 14%, transparent);
+}
+
+.section-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--tab-color, var(--accent));
+}
+
+.section-tab-dot {
+  width: var(--tab-dot);
+  height: var(--tab-dot);
+  border-radius: 50%;
+  background: var(--tab-color, var(--accent));
+  flex: 0 0 var(--tab-dot);
+  opacity: 0.88;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tab-color, var(--accent)) 18%, transparent);
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.section-tab:hover .section-tab-dot {
+  opacity: 1;
+}
+
+.section-tab.is-active .section-tab-dot {
+  opacity: 1;
+  transform: scale(1.1);
+}
+
+.section-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.section-tab-add {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 26px;
+  align-self: flex-end;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  border-radius: 6px 6px 0 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: transparent;
+  margin: 0 0 0 2px;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.section-tab-add:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* section context menu */
+.section-menu {
+  position: fixed;
+  right: auto;
+  top: auto;
+  min-width: 156px;
+  z-index: 620;
+}
+
+.menu-color-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  padding: 6px 8px 8px;
+}
+
+.menu-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  border: 1px solid var(--stroke);
+  transition: transform 0.1s;
+}
+
+.menu-swatch:hover {
+  transform: scale(1.15);
+}
+
+.menu-swatch.is-current {
+  box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--accent);
+}
+
+/* ==========================================================================
+   Outline numbering
+   ========================================================================== */
+
+.block-outline-num {
+  position: absolute;
+  right: calc(100% + 12px);
+  top: 0.2em;
+  font-size: 12px;
+  line-height: 1.6;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+.block-editable :is(h1, h2, h3, h4, h5, h6)[data-outline-label]::before {
+  content: attr(data-outline-label) ' ';
+  color: var(--text-tertiary);
+  font-weight: 500;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Snap guides
+   ========================================================================== */
+
+.snap-guide {
+  position: absolute;
+  background: var(--accent);
+  opacity: 0.55;
+  pointer-events: none;
+  z-index: 500;
+  will-change: transform, opacity;
+}
+
+.snap-guide.is-vertical {
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.snap-guide.is-horizontal {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+/* Insert Space overlay (OneNote-style vertical space splitter) */
+.insert-space-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 410;
+  cursor: ns-resize;
+  user-select: none;
+}
+
+.insert-space-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  pointer-events: none;
+}
+
+.insert-space-band.is-collapse {
+  background: color-mix(in srgb, #d97706 12%, transparent);
+  border-top-color: color-mix(in srgb, #d97706 45%, transparent);
+}
+
+.insert-space-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.insert-space-line.is-dragging {
+  height: 2px;
+}
+
+.insert-space-line.is-collapse {
+  background: #d97706;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #d97706 25%, transparent);
+}
+
+.insert-space-badge {
+  position: absolute;
+  left: 24px;
+  top: -12px;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+
+.insert-space-badge.is-collapse {
+  background: #d97706;
+  color: #ffffff;
+}

@@ -1,0 +1,214 @@
+/* Narrow layouts move the side panels into an overlay below the navigation row. */
+.mobile-navigation-toggle,
+.mobile-navigation-backdrop {
+  display: none;
+}
+
+.navigation-drawer {
+  display: contents;
+}
+
+@media (max-width: 680px) {
+  .app-shell {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--vv-keyboard-inset, 0px));
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    box-sizing: border-box;
+  }
+
+  .workspace {
+    position: relative;
+    min-width: 0;
+  }
+
+  .mobile-navigation-toggle {
+    position: relative;
+    z-index: 41;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 32px;
+    height: 32px;
+    border: 1px solid var(--stroke);
+    border-radius: 6px;
+    background: var(--bg-elevated);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .notebook-navigation > .notebook-picker {
+    max-width: min(160px, 36%);
+  }
+
+  .titlebar {
+    z-index: 50;
+  }
+
+  .titlebar-brand {
+    flex: 0 1 auto;
+  }
+
+  .titlebar-search {
+    width: auto;
+    flex: 1 1 80px;
+    min-width: 0;
+  }
+
+  .titlebar-search span,
+  .titlebar-search kbd {
+    display: none;
+  }
+
+  .sidebar-toggle-btn,
+  .titlebar-left-sep {
+    display: none;
+  }
+
+  :root[data-kbd-focus='true'] .mobile-navigation-toggle:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-ink) 36%, transparent);
+  }
+
+  .mobile-navigation-backdrop {
+    position: fixed;
+    z-index: 39;
+    inset: 0;
+    display: block;
+    border: 0;
+    background: rgb(20 25 35 / 36%);
+  }
+
+  .navigation-drawer {
+    position: absolute;
+    z-index: 40;
+    inset: 0 auto 0 0;
+    display: flex;
+    width: max-content;
+    max-width: min(88vw, 420px);
+    overflow: auto;
+    background: var(--bg-elevated);
+    box-shadow: 8px 0 28px rgb(20 25 35 / 18%);
+    transform: translateX(-105%);
+    transition: transform 180ms ease;
+  }
+
+  .navigation-drawer.is-open {
+    transform: translateX(0);
+  }
+
+  .navigation-drawer > .sections-panel,
+  .navigation-drawer > .pages-panel {
+    flex: 0 0 auto;
+    max-height: 100%;
+  }
+
+  .navigation-drawer > .pages-panel {
+    width: min(88vw, 272px);
+  }
+
+  .navigation-drawer > .sections-panel:not(:last-child),
+  .navigation-drawer > .sections-panel + .pages-panel {
+    width: min(44vw, 210px);
+  }
+
+  .editor-area {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .editor-area > .find-replace,
+  .editor-area > .canvas {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Single-column responsive flow canvas for mobile viewports */
+  .canvas-zoomer {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+  }
+
+  .canvas-zoomer .canvas-surface {
+    width: 100% !important;
+    min-width: 0 !important;
+    zoom: 1 !important;
+    display: flex;
+    flex-direction: column;
+    padding: 0 12px 96px;
+    box-sizing: border-box;
+  }
+
+  .canvas-surface .page-title-band {
+    position: static !important;
+    height: auto !important;
+    padding: 14px 4px 10px;
+  }
+
+  .canvas-surface .page-title-input {
+    padding-right: 112px;
+  }
+
+  .canvas-outline-fab {
+    padding: 0 7px;
+  }
+
+  .canvas-outline-fab span {
+    display: none;
+  }
+
+  .canvas-surface .page-title-rule {
+    position: static;
+    margin-top: 8px;
+  }
+
+  .canvas-surface .block {
+    position: static !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    margin: 0 0 12px;
+    box-sizing: border-box;
+  }
+
+  .canvas-surface .block .block-body,
+  .canvas-surface .block .table-block-wrap,
+  .canvas-surface .block .inline-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .canvas-surface .resize-edge,
+  .canvas-surface .resize-edge-bottom,
+  .canvas-surface .resize-corner,
+  .canvas-minimap {
+    display: none !important;
+  }
+
+  .canvas-stats-pill {
+    left: 10px;
+    bottom: 8px;
+    font-size: 11px;
+  }
+
+  .move-bar-actions button {
+    min-height: 30px;
+    padding: 0 8px;
+  }
+}
+
+@media (pointer: coarse) {
+  .ribbon-btn,
+  .toolbar-icon-button,
+  .icon-btn {
+    min-width: 34px;
+    min-height: 34px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navigation-drawer {
+    transition: none;
+  }
+}

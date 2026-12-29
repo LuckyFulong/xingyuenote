@@ -1,0 +1,189 @@
+/* Mobile additions for password locks and history-screen support.
+   LockPromptDialog is shared with desktop; these scoped rules only change its
+   touch sizing and palette when it is rendered inside the mobile shell. */
+
+:root:has(.mobile-app-shell) .overlay:has(.lock-prompt-dialog) {
+  align-items: flex-start;
+  box-sizing: border-box;
+  padding: max(12px, env(safe-area-inset-top, 0px)) 12px
+    calc(var(--vv-keyboard-inset, 0px) + max(12px, env(safe-area-inset-bottom, 0px)));
+  overflow-y: auto;
+  background: var(--f2-scrim, rgb(15 23 42 / 42%));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog {
+  --bg-elevated: var(--mobile-paper);
+  --bg-panel: var(--mobile-background);
+  --text: var(--mobile-ink);
+  --text-secondary: var(--mobile-muted);
+  --stroke: var(--mobile-rule);
+  --stroke-strong: var(--mobile-rule);
+  box-sizing: border-box;
+  width: min(420px, 100%) !important;
+  max-width: none !important;
+  max-height: calc(100dvh - var(--vv-keyboard-inset, 0px) - 24px);
+  margin: auto 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--mobile-rule);
+  border-radius: 20px;
+  background: var(--mobile-paper);
+  box-shadow: var(--mobile-shadow);
+  color: var(--mobile-ink);
+  font-family: var(--mobile-ui-font, var(--mobile-display-font));
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 50px;
+  padding: 12px 8px 10px 16px;
+  border-bottom-color: var(--mobile-rule);
+  background: var(--mobile-paper);
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .dialog-head h2 {
+  color: var(--mobile-ink);
+  font: 650 18px/1.35 var(--mobile-display-font);
+  letter-spacing: -0.02em;
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--mobile-target);
+  min-height: var(--mobile-target);
+  border-radius: 999px;
+  color: var(--mobile-muted);
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-prompt-form {
+  gap: 9px;
+  padding: 12px 16px 14px;
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .setting-note {
+  color: var(--mobile-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .setting-note strong {
+  color: var(--mobile-ink);
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-field {
+  gap: 5px;
+  color: var(--mobile-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-field input {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--mobile-rule);
+  border-radius: 12px;
+  background: var(--mobile-background);
+  color: var(--mobile-ink);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+  outline: none;
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-field input::placeholder {
+  color: var(--mobile-muted);
+  opacity: 0.78;
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-field input:focus,
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-field input:focus-visible {
+  border-color: var(--f2-accent, var(--mobile-accent-ink));
+  outline: none;
+  box-shadow: 0 0 0 3px var(--f2-accent-wash, var(--mobile-accent-wash));
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-error {
+  color: var(--mobile-danger);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-prompt-actions {
+  gap: 8px;
+  margin-top: 1px;
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-prompt-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--mobile-target);
+  min-height: 44px;
+  height: auto;
+  padding: 0 16px;
+  border: 1px solid var(--mobile-control-edge, var(--mobile-rule));
+  border-radius: var(--f2-radius-pill, 999px);
+  background: var(--mobile-control-film, var(--mobile-background));
+  box-shadow: var(--mobile-control-shadow, none);
+  color: var(--mobile-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-prompt-actions .btn.primary {
+  border-color: transparent;
+  background: var(--mobile-primary-film, var(--mobile-accent-solid));
+  box-shadow: var(--mobile-primary-shadow, none);
+  color: var(--mobile-on-accent);
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-prompt-actions .btn:not(:disabled):active {
+  background: var(--mobile-accent-wash);
+  color: var(--mobile-accent-ink);
+}
+
+:root:has(.mobile-app-shell) .lock-prompt-dialog .lock-prompt-actions .btn:disabled {
+  opacity: 0.48;
+}
+
+.mobile-lock-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--mobile-target);
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--mobile-accent-ink) 24%, transparent);
+  border-radius: 999px;
+  background: var(--mobile-accent-wash);
+  color: var(--mobile-accent-ink);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.mobile-lock-chip:active {
+  background: color-mix(in srgb, var(--mobile-accent-ink) 18%, var(--mobile-accent-wash));
+}
+
+.mobile-locked-hint {
+  margin: 0;
+  color: var(--mobile-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.mobile-settings-security-note {
+  margin: -3px 0 0;
+  padding: 0 14px 13px;
+}

@@ -1,0 +1,219 @@
+/* ==========================================================================
+   AppSelect — Unified Fluent (PC) & MagicOS Sheet (Mobile) dropdown control
+   ========================================================================== */
+
+.app-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--stroke-strong);
+  border-radius: var(--radius-md, 8px);
+  background: var(--paper);
+  color: var(--text);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.app-select-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--stroke-strong));
+}
+
+.app-select-trigger[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+
+.app-select-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.app-select-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-select-chevron {
+  flex: 0 0 auto;
+  color: var(--text-tertiary);
+  transition: transform 160ms ease;
+}
+
+.app-select-trigger[aria-expanded='true'] .app-select-chevron {
+  transform: rotate(180deg);
+  color: var(--accent-ink);
+}
+
+/* Override any legacy native-select background arrow inherited from className */
+.app-select-trigger.settings-select,
+.app-select-trigger.mobile-select,
+.app-select-trigger.equation-size-select,
+.app-select-trigger.ai-model-select,
+.app-select-trigger.graph-select {
+  background-image: none;
+  padding-right: 10px;
+}
+
+/* Desktop Popover menu */
+.app-select-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(320px, 60vh);
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.app-select-group-label {
+  padding: 6px 10px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  letter-spacing: 0.02em;
+}
+
+.app-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.app-select-option:hover:not(:disabled),
+.app-select-option.is-highlighted:not(:disabled) {
+  background: var(--hover);
+}
+
+.app-select-option.is-selected {
+  background: var(--block-accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.app-select-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.app-select-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-select-check {
+  flex: 0 0 auto;
+  color: var(--accent-ink);
+}
+
+/* Mobile Sheet adaptation */
+.app-select-mobile-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2600;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--f2-scrim, rgba(15, 23, 42, 0.36));
+  overscroll-behavior: contain;
+}
+
+.app-select-mobile-sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--f2-radius-sheet, 24px) var(--f2-radius-sheet, 24px) 0 0;
+  background: var(--f2-surface-elevated, var(--bg-elevated));
+  color: var(--f2-ink, var(--text));
+  box-shadow: var(--f2-shadow-flyout, var(--shadow-2));
+  padding: 10px 12px calc(16px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  overscroll-behavior: contain;
+}
+
+.app-select-mobile-handle {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 10px;
+  border-radius: 999px;
+  background: var(--f2-stroke-strong, var(--stroke-strong));
+}
+
+.app-select-mobile-title {
+  padding: 2px 8px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--f2-ink-secondary, var(--text-secondary));
+}
+
+.app-select-mobile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.app-select-mobile-sheet .app-select-option {
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: var(--f2-radius-control, 12px);
+  font-size: 15px;
+  color: var(--f2-ink, var(--text));
+}
+
+.app-select-mobile-sheet .app-select-option:active:not(:disabled) {
+  background: var(--f2-press, var(--press));
+  transform: scale(0.98);
+}
+
+.app-select-mobile-sheet .app-select-option.is-selected {
+  background: var(--f2-accent-wash, var(--block-accent));
+  color: var(--f2-accent-ink, var(--accent-ink));
+}
+
+:root:has(.mobile-app-shell) .app-select-trigger {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--f2-radius-control, 12px);
+  border-color: var(--f2-stroke-strong, var(--mobile-rule, var(--stroke-strong)));
+  background: var(--f2-surface-card, var(--mobile-background, var(--paper)));
+  color: var(--f2-ink, var(--mobile-ink, var(--text)));
+  font-size: 15px;
+}
+
+:root:has(.mobile-app-shell) .app-select-trigger:active:not(:disabled) {
+  background: var(--f2-press, var(--press));
+}
