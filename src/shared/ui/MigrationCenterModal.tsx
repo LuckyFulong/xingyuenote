@@ -1030,7 +1030,8 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
                     </div>
                   )}
                   <div className="migration-tip-inline">
-                    提示：受密码保护的 OneNote 分区会被微软接口自动隐藏或跳过；如需迁移，请先在 OneNote 中暂时解除密码，导入后再用星月笔记自带的分区加密重新上锁。
+                    提示：受密码保护的 OneNote 分区会被微软接口自动隐藏或跳过；如需迁移，请先在 OneNote 中暂时解除密码，导入后再用星月笔记自带的分区加密重新上锁。<br />
+                    建议：像「网页收藏 / 网页剪辑」这类包含大量高清图的分节，容易触发微软接口限流（HTTP 429）且耗时较长，建议改用「OneNote 离线文件」导入、先跳过，或单独分批导入；新收藏网页推荐直接使用星月网页剪辑插件。
                   </div>
                   <div className="migration-section-scroll">
                     {(() => {

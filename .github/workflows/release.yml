@@ -28,7 +28,7 @@ jobs:
           if [[ "$TAG" == desktop-v* ]]; then
             echo "build_desktop=true" >> "$GITHUB_OUTPUT"
             echo "build_android=false" >> "$GITHUB_OUTPUT"
-            echo "build_extension=false" >> "$GITHUB_OUTPUT"
+            echo "build_extension=true" >> "$GITHUB_OUTPUT"
             echo "is_android_only=false" >> "$GITHUB_OUTPUT"
           elif [[ "$TAG" == android-v* ]]; then
             echo "build_desktop=false" >> "$GITHUB_OUTPUT"

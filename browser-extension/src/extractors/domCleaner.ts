@@ -103,33 +103,44 @@ function pickFromSrcset(srcset: string | null | undefined): string | null {
   return candidates[0]?.url ?? null;
 }
 
+const MAX_EXTRACTED_IMAGES = 200;
+
 function extractLazyImageUrl(img: HTMLImageElement, pageUrl: string): string | null {
   const pictureSource = img.closest('picture')?.querySelector('source');
+  // Prioritize explicit lazy-load / high-res attributes before currentSrc/src so unloaded
+  // WeChat/article placeholder SVGs (e.g. `data:image/svg+xml,...`) never shadow real `data-src` URLs.
   const candidates = [
-    img.currentSrc,
     img.getAttribute('data-original-src'),
-    img.getAttribute('data-lazy'),
-    img.getAttribute('data-echo'),
-    img.getAttribute('data-lazyload'),
-    img.getAttribute('data-image'),
     img.getAttribute('data-src'),
     img.getAttribute('data-actualsrc'),
     img.getAttribute('data-original'),
     img.getAttribute('data-lazy-src'),
+    img.getAttribute('data-lazy'),
+    img.getAttribute('data-echo'),
+    img.getAttribute('data-lazyload'),
+    img.getAttribute('data-image'),
     img.getAttribute('data-url'),
     img.getAttribute('data-raw-src'),
     pickFromSrcset(img.getAttribute('data-srcset')),
     pickFromSrcset(img.getAttribute('srcset')),
     pickFromSrcset(pictureSource?.getAttribute('srcset')),
+    img.currentSrc,
     img.getAttribute('src'),
   ];
+  let fallbackDataUrl: string | null = null;
   for (const candidate of candidates) {
     if (!candidate) continue;
-    if (candidate.startsWith('data:image/') && candidate.length < 512) continue;
-    const resolved = resolveAbsoluteUrl(candidate, pageUrl);
+    const trimmed = candidate.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('data:image/')) {
+      if (trimmed.startsWith('data:image/svg+xml') || trimmed.length < 512) continue;
+      if (!fallbackDataUrl) fallbackDataUrl = trimmed;
+      continue;
+    }
+    const resolved = resolveAbsoluteUrl(trimmed, pageUrl);
     if (resolved && !resolved.startsWith('mailto:')) return resolved;
   }
-  return null;
+  return fallbackDataUrl;
 }
 
 function isTrackingPixel(img: HTMLImageElement, src: string): boolean {
@@ -280,7 +291,7 @@ export function cleanExtractedNode(
         for (const attr of Array.from(img.attributes)) img.removeAttribute(attr.name);
         img.setAttribute('src', resolved);
         if (alt) img.setAttribute('alt', alt.slice(0, 120));
-        if (!resolved.startsWith('data:') && !imageSet.has(resolved) && imageUrls.length < 30) {
+        if (!resolved.startsWith('data:') && !imageSet.has(resolved) && imageUrls.length < MAX_EXTRACTED_IMAGES) {
           imageSet.add(resolved);
           imageUrls.push(resolved);
         }

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const CLIPPER_PORTS: &[u16] = &[27124, 27125, 27126, 27127, 27128, 27129];
 const MAX_HEADER_BYTES: usize = 32 * 1024;
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
-const CLIP_RESULT_TIMEOUT_SECS: u64 = 25;
+const CLIP_RESULT_TIMEOUT_SECS: u64 = 60;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]

@@ -12,8 +12,6 @@ export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}
 export const DOMESTIC_DOWNLOAD_URL = 'https://wwbkm.lanzoue.com/b01jtst5ra';
 export const DOMESTIC_DOWNLOAD_PASSCODE = 'd5yr';
 
-const AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
-const LAST_CHECK_KEY = 'mynote.updater.lastAutoCheckAt';
 const IGNORED_VERSION_KEY = 'mynote.updater.ignoredVersion';
 
 export interface AppUpdateInfo {
@@ -233,26 +231,6 @@ function writeIgnoredVersion(version: string): void {
   }
 }
 
-function shouldRunSilentAutoCheck(now = Date.now()): boolean {
-  try {
-    const last = Number(localStorage.getItem(LAST_CHECK_KEY) || '0');
-    if (Number.isFinite(last) && last > 0 && now - last < AUTO_CHECK_INTERVAL_MS) {
-      return false;
-    }
-  } catch {
-    /* ignore */
-  }
-  return true;
-}
-
-function markSilentAutoCheckRan(now = Date.now()): void {
-  try {
-    localStorage.setItem(LAST_CHECK_KEY, String(now));
-  } catch {
-    /* ignore */
-  }
-}
-
 /* ------------------------------------------------------------------ */
 /* Shared UI state singleton (works across PC & Android)              */
 /* ------------------------------------------------------------------ */
@@ -324,19 +302,17 @@ export function closeUpdateModal(): void {
 }
 
 /**
- * Run a silent background update check once per 24 hours shortly after launch.
+ * Run a silent background update check once on every app launch shortly after startup.
  * Never throws or interrupts the user on network failures.
  */
 export function scheduleSilentStartupUpdateCheck(delayMs = 5_000): () => void {
   if (startupScheduled || !canCheckAppUpdates()) return () => {};
-  if (!shouldRunSilentAutoCheck()) return () => {};
   startupScheduled = true;
 
   const timer = setTimeout(() => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     void checkForAppUpdate()
       .then((info) => {
-        markSilentAutoCheckRan();
         if (!info.available) return;
         if (readIgnoredVersion() === info.version) return;
         setUiState({
@@ -345,7 +321,7 @@ export function scheduleSilentStartupUpdateCheck(delayMs = 5_000): () => void {
         });
       })
       .catch(() => {
-        /* Silent failure on background startup check; do not consume 24h cooldown */
+        /* Silent failure on background startup check */
       });
   }, delayMs);
 

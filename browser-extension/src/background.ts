@@ -18,14 +18,14 @@ const STORAGE_KEYS = {
   legacyQueue: 'xingyue_clip_queue',
 } as const;
 
-const MAX_SINGLE_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_TOTAL_IMAGE_BYTES = 14 * 1024 * 1024;
-const MAX_DRAFT_IMAGE_URLS = 30;
+const MAX_SINGLE_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 42 * 1024 * 1024;
+const MAX_DRAFT_IMAGE_URLS = 200;
 const MAX_CLIP_BODY_BYTES = 60 * 1024 * 1024;
 const IMAGE_FETCH_TIMEOUT_MS = 10_000;
 const DESKTOP_PROBE_TIMEOUT_MS = 700;
 const DESKTOP_STATUS_TIMEOUT_MS = 1600;
-const CLIP_POST_TIMEOUT_MS = 28_000;
+const CLIP_POST_TIMEOUT_MS = 60_000;
 
 interface BuiltPayload {
   payload: WebClipPayload;
@@ -209,7 +209,7 @@ async function collectDraftAssets(imageUrls: string[]): Promise<{ assets: WebCli
   let missingAssetCount = unique.length - limited.length;
   const assets: WebClipAsset[] = [];
   let totalBytes = 0;
-  const concurrency = 4;
+  const concurrency = 6;
 
   for (let i = 0; i < limited.length; i += concurrency) {
     const batch = limited.slice(i, i + concurrency);

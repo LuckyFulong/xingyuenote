@@ -92,7 +92,7 @@ export function validateWebClipPayload(raw: unknown): WebClipPayload {
           };
         })
         .filter((a): a is WebClipAsset => a !== null)
-        .slice(0, 60)
+        .slice(0, 200)
     : undefined;
 
   return {
