@@ -10,14 +10,18 @@ const LOCAL_FILE_SRC_RE = /^(?:file:|\/|[a-zA-Z]:[\\/])/i;
 export async function fetchImageBlobForPaste(url: string): Promise<Blob | null> {
   const trimmed = url.trim();
   if (!trimmed) return null;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 10_000) : null;
   try {
-    const res = await fetch(trimmed);
+    const res = await fetch(trimmed, controller ? { signal: controller.signal } : undefined);
     if (res.ok) {
       const blob = await res.blob();
       if (blob.type.startsWith('image/')) return blob;
     }
   } catch {
-    /* CORS or network error in WebView: fall through to native desktop fetch */
+    /* CORS, timeout, or network error in WebView: fall through to native desktop fetch */
+  } finally {
+    if (timer !== null) clearTimeout(timer);
   }
   if (/^https?:\/\//i.test(trimmed) && isTauriRuntime()) {
     return fetchNativeRemoteImage(trimmed);

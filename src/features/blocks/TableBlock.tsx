@@ -1113,8 +1113,12 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
         ) {
           const nextRows = table.rows.map((row) => [...row]);
           const nextBg = action === 'clearFormat' ? { ...(table.cellBg ?? {}) } : table.cellBg;
-          for (let r = region.r1; r <= region.r2; r += 1) {
-            for (let c = region.c1; c <= region.c2; c += 1) {
+          const rStart = isActive ? region.r1 : 0;
+          const rEnd = isActive ? region.r2 : rowCount - 1;
+          const cStart = isActive ? region.c1 : 0;
+          const cEnd = isActive ? region.c2 : colCount - 1;
+          for (let r = rStart; r <= rEnd; r += 1) {
+            for (let c = cStart; c <= cEnd; c += 1) {
               if (covered.has(`${r}:${c}`)) continue;
               nextRows[r][c] = transformCellHtml(nextRows[r][c] ?? '', action);
               if (action === 'clearFormat' && nextBg) delete nextBg[`${r}:${c}`];
@@ -1132,15 +1136,15 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (target && wrapRef.current?.contains(target)) return;
-      // Clicking the ribbon keeps the table live: the 表格 tab acts on it.
-      if (target?.closest('.ribbon, .table-fill-swatches')) return;
+      // Clicking the ribbon or its portaled popovers keeps the table live.
+      if (target?.closest('.ribbon, .popover, .table-fill-swatches, .context-menu')) return;
       setIsActive(false);
       if (mobile) {
         setMobileGrip(null);
       }
     };
     const onFocusIn = (event: FocusEvent) => {
-      if (event.target instanceof Element && event.target.closest('.ribbon, .table-fill-swatches')) return;
+      if (event.target instanceof Element && event.target.closest('.ribbon, .popover, .table-fill-swatches, .context-menu')) return;
       const inside = wrapRef.current?.contains(event.target as Node) ?? false;
       setIsActive((current) => (current === inside ? current : inside));
       if (mobile && !inside) {

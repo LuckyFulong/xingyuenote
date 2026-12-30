@@ -1406,7 +1406,7 @@ export function Canvas() {
     // so pasting into a link field never also inserts a block on the canvas.
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
     const target = event.target as HTMLElement;
-    if (target.closest('[contenteditable="true"]')) return;
+    if (target.closest('[contenteditable="true"], input, textarea, select')) return;
     if (!page) return;
     const data = event.clipboardData;
     const html = data?.getData('text/html') ?? '';

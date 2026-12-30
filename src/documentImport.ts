@@ -33,6 +33,7 @@ import {
   stripObsidianFragment,
   type WikilinkTarget,
 } from './obsidianHelpers.ts';
+import { fetchImageBlobForPaste } from './pastedImages.ts';
 import { isTauriRuntime, tauriInvoke } from './platform.ts';
 import { isPageLocked, isSectionLocked, suspendIdleLock } from './security.ts';
 import { useStore } from './store.ts';
@@ -151,6 +152,50 @@ interface MediaLookup {
   byPath: Map<string, MediaEntry>;
   byBasename: Map<string, MediaEntry>;
   importedAssetIds: Map<string, string>;
+  remoteAssetIds?: Map<string, string | null>;
+}
+
+function guessRemoteImageFilename(url: string, mime: string): string {
+  try {
+    const pathname = new URL(url).pathname;
+    const rawName = decodeURIComponent(pathname.split('/').pop() ?? '').trim();
+    if (rawName && /\.[a-z0-9]{2,5}$/i.test(rawName)) {
+      return rawName.slice(0, 120);
+    }
+  } catch { /* ignore */ }
+  const ext = mime.includes('png')
+    ? 'png'
+    : mime.includes('webp')
+      ? 'webp'
+      : mime.includes('gif')
+        ? 'gif'
+        : mime.includes('svg')
+          ? 'svg'
+          : 'jpg';
+  return `remote-image.${ext}`;
+}
+
+async function resolveRemoteImageToAssetId(
+  url: string,
+  cache?: Map<string, string | null>,
+  targetPageId?: string,
+): Promise<string | null> {
+  const key = targetPageId ? `${url}#${targetPageId}` : url;
+  if (cache && cache.has(key)) return cache.get(key) ?? null;
+  try {
+    const blob = await fetchImageBlobForPaste(url);
+    if (!blob || !blob.type.startsWith('image/')) {
+      cache?.set(key, null);
+      return null;
+    }
+    const filename = guessRemoteImageFilename(url, blob.type);
+    const asset = await createAsset(blob, filename, targetPageId ? { targetPageId } : undefined);
+    cache?.set(key, asset.id);
+    return asset.id;
+  } catch {
+    cache?.set(key, null);
+    return null;
+  }
 }
 
 function buildMediaLookup(entries: MediaEntry[]): MediaLookup {
@@ -487,39 +532,65 @@ async function convertMarkdownWithMedia(
     });
   }
 
-  // 2. Standard Markdown image links: ![alt](path/to/img_(1).png "title") or ![alt|400](path/to/img.png)
-  if (mediaLookup) {
-    const mdImgMatches = scanBalancedMarkdownLinks(bodyMd, true);
-    if (mdImgMatches.length > 0) {
-      let rebuilt = '';
-      let lastEnd = 0;
-      for (const m of mdImgMatches) {
-        rebuilt += bodyMd.slice(lastEnd, m.start);
-        const rawAlt = m.label;
-        const href = parseMdImageHref(m.href);
-        let replacement = m.full;
-        if (!/^https?:\/\//i.test(href) && !/^data:/i.test(href)) {
-          let alt = rawAlt;
-          let width: number | undefined;
-          const pipeIdx = rawAlt.lastIndexOf('|');
-          if (pipeIdx > 0) {
-            const parsedSize = parseObsidianImageSize(rawAlt.slice(pipeIdx + 1));
-            if (parsedSize.width) {
-              width = parsedSize.width;
-              alt = rawAlt.slice(0, pipeIdx).trim();
-            }
-          }
-          const assetId = await resolveMediaToAssetId(mediaLookup, baseDir, href, targetPageId);
-          if (assetId) {
-            replacement = stashImage(assetId, alt, width);
-          }
-        }
-        rebuilt += replacement;
-        lastEnd = m.end;
-      }
-      rebuilt += bodyMd.slice(lastEnd);
-      bodyMd = rebuilt;
+  const stashRemoteImage = (src: string, alt: string, width?: number) => {
+    const token = `MYNOTEIMGTOKEN${placeholderMap.size}END`;
+    const style = width ? `width:${width}px;max-width:100%` : 'max-width:100%';
+    placeholderMap.set(
+      token,
+      `<img class="inline-image" src="${escapeHtml(src)}" alt="${escapeHtml(alt || 'image')}" style="${style}" />`,
+    );
+    return token;
+  };
+
+  // 2. Standard Markdown image links: ![alt](path/to/img_(1).png "title"), ![alt|400](https://...), or data:image/...
+  const mdImgMatches = scanBalancedMarkdownLinks(bodyMd, true);
+  if (mdImgMatches.length > 0) {
+    if (mediaLookup && !mediaLookup.remoteAssetIds) {
+      mediaLookup.remoteAssetIds = new Map();
     }
+    const remoteCache = mediaLookup?.remoteAssetIds ?? new Map<string, string | null>();
+    let rebuilt = '';
+    let lastEnd = 0;
+    for (const m of mdImgMatches) {
+      rebuilt += bodyMd.slice(lastEnd, m.start);
+      const rawAlt = m.label;
+      const href = parseMdImageHref(m.href);
+      let alt = rawAlt;
+      let width: number | undefined;
+      const pipeIdx = rawAlt.lastIndexOf('|');
+      if (pipeIdx >= 0) {
+        const parsedSize = parseObsidianImageSize(rawAlt.slice(pipeIdx + 1));
+        if (parsedSize.width) {
+          width = parsedSize.width;
+          alt = rawAlt.slice(0, pipeIdx).trim();
+        }
+      }
+      let replacement = m.full;
+      if (/^https?:\/\//i.test(href)) {
+        const assetId = await resolveRemoteImageToAssetId(href, remoteCache, targetPageId);
+        if (assetId) {
+          replacement = stashImage(assetId, alt, width);
+        } else {
+          replacement = stashRemoteImage(href, alt, width);
+        }
+      } else if (/^data:image\//i.test(href)) {
+        const assetId = await resolveRemoteImageToAssetId(href, remoteCache, targetPageId);
+        if (assetId) {
+          replacement = stashImage(assetId, alt, width);
+        } else {
+          replacement = stashRemoteImage(href, alt, width);
+        }
+      } else if (mediaLookup) {
+        const assetId = await resolveMediaToAssetId(mediaLookup, baseDir, href, targetPageId);
+        if (assetId) {
+          replacement = stashImage(assetId, alt, width);
+        }
+      }
+      rebuilt += replacement;
+      lastEnd = m.end;
+    }
+    rebuilt += bodyMd.slice(lastEnd);
+    bodyMd = rebuilt;
   }
 
   // 3. Obsidian wikilinks [[Page|Alias]] -> internal links (relative-path & table `\|` aware) or alias text

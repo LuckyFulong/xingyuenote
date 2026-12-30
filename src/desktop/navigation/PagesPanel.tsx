@@ -207,6 +207,29 @@ export function PagesPanel() {
     setSelectionAnchorId(null);
   };
 
+  const requestDeletePagesFromKeyboard = async (page: Page) => {
+    if (demoMode || useStore.getState().readMode) return;
+    if (selectedPageIds.length > 1 && selectedPageIds.includes(page.id)) {
+      const ids = [...selectedPageIds];
+      if (await confirmDialog({
+        title: '批量删除页面',
+        message: `将选中的 ${ids.length} 篇页面（含其子页面）移至回收站？已锁定的页面将自动跳过。`,
+        confirmLabel: '删除',
+      })) {
+        await deletePages(ids);
+        clearMultiSelect();
+      }
+      return;
+    }
+    if (await confirmDialog({
+      title: '删除页面',
+      message: `删除页面「${page.title}」及其所有子页面？`,
+      confirmLabel: '删除',
+    })) {
+      deletePage(page.id);
+    }
+  };
+
   const handlePageSelect = (
     event: React.MouseEvent | React.KeyboardEvent,
     pageId: string,
@@ -374,7 +397,12 @@ export function PagesPanel() {
           onDragOver={(event) => handleDragOver(event, page)}
           onDragLeave={() => setDropHint((current) => (current?.id === page.id ? null : current))}
           onDrop={(event) => handleDrop(event, page, hint ?? 'after')}
-          onClick={(event) => handlePageSelect(event, page.id, viewMode === 'favorites' ? favoritePages.map((item) => item.page.id) : visiblePageIds)}
+          onClick={(event) => {
+            if (!(event.target as HTMLElement).closest('button, input')) {
+              event.currentTarget.focus({ preventScroll: true });
+            }
+            handlePageSelect(event, page.id, viewMode === 'favorites' ? favoritePages.map((item) => item.page.id) : visiblePageIds);
+          }}
           onContextMenu={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -382,6 +410,12 @@ export function PagesPanel() {
           }}
           onKeyDown={(event) => {
             if (event.target !== event.currentTarget) return;
+            if (event.key === 'Delete' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+              event.preventDefault();
+              event.stopPropagation();
+              void requestDeletePagesFromKeyboard(page);
+              return;
+            }
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
               handlePageSelect(event, page.id, visiblePageIds);
@@ -671,8 +705,20 @@ export function PagesPanel() {
                   className={`page-card favorite-item ${page.id === currentPageId ? 'is-active' : ''} ${selectedPageIds.includes(page.id) ? 'is-multi-selected' : ''}`}
                   role="button"
                   tabIndex={0}
-                  onClick={(event) => handlePageSelect(event, page.id, viewMode === 'favorites' ? favoritePages.map((item) => item.page.id) : visiblePageIds)}
+                  onClick={(event) => {
+                    if (!(event.target as HTMLElement).closest('button, input')) {
+                      event.currentTarget.focus({ preventScroll: true });
+                    }
+                    handlePageSelect(event, page.id, viewMode === 'favorites' ? favoritePages.map((item) => item.page.id) : visiblePageIds);
+                  }}
                   onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void requestDeletePagesFromKeyboard(page);
+                      return;
+                    }
                     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handlePageSelect(e, page.id, favoritePages.map((item) => item.page.id)); }
                   }}
                   onContextMenu={(event) => {

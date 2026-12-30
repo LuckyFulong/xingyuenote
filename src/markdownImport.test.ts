@@ -93,3 +93,12 @@ test('markdownToHtml converts block $$...$$ (centered) and inline $...$ while ke
   assert.ok(html.includes('$10'), html);
   assert.ok(!html.includes('data-latex="c"'), html);
 });
+
+test('markdownToHtml renders remote image host syntax ![](https://...) and Obsidian width as <img>', () => {
+  const ossUrl = 'https://krflonne.oss-cn-beijing.aliyuncs.com/img/%E5%BE%AE%E4%BF%A1%E5%9B%BE%E7%89%87_20240118093131_1754214359104.jpg';
+  const html = decodeEntities(markdownToHtml(`2020年8月25日，我收到印象笔记啦！哈哈哈 ![](${ossUrl})\n\n![配图|360](https://example.com/a.png)`));
+  assert.ok(html.includes(`<img class="inline-image" src="${ossUrl}"`), html);
+  assert.ok(!html.includes('![]('), html);
+  assert.ok(html.includes('width:360px;max-width:100%'), html);
+  assert.ok(html.includes('alt="配图"'), html);
+});

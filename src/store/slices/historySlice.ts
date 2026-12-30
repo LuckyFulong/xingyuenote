@@ -1,7 +1,6 @@
 import * as db from '../../db';
 import { cloneBlock, cloneBlocks, MERGE_WINDOW_MS, trimHistoryStack, type HistoryEntry } from '../../history';
 import type { StructureTrashItem, TrashItem } from '../../types';
-import { collectTrashAssets } from '../helpers';
 import { storeRuntime } from '../runtime';
 import type { EditorState, StoreGet, StoreSet } from '../types';
 import { restoreStructureItem } from './notebookSlice';
@@ -193,9 +192,9 @@ export function createHistorySlice(set: StoreSet, get: StoreGet): Pick<EditorSta
       try {
         await db.flush();
         const items = get().trash.filter((item) => item.id === id);
-        await db.removeTrash([id]);
+        const deadPageIds = items.flatMap((item) => ('pages' in item ? item.pages.map((p) => p.id) : []));
+        await db.removeTrash([id], { knownDeadPageIds: deadPageIds });
         set({ trash: get().trash.filter((t) => t.id !== id) });
-        await collectTrashAssets(items);
         void db.cleanupOrphanAssets().catch(() => {});
       } catch (error) {
         get().notify(`删除失败：${(error as Error).message}`);
@@ -211,9 +210,9 @@ export function createHistorySlice(set: StoreSet, get: StoreGet): Pick<EditorSta
         await db.flush();
         const items = get().trash;
         const ids = items.map((item) => item.id);
-        await db.removeTrash(ids);
+        const deadPageIds = items.flatMap((item) => ('pages' in item ? item.pages.map((p) => p.id) : []));
+        await db.removeTrash(ids, { clearAll: true, knownDeadPageIds: deadPageIds });
         set({ trash: [] });
-        await collectTrashAssets(items);
         void db.cleanupOrphanAssets().catch(() => {});
         get().notify('已清空最近删除');
       } catch (error) {
@@ -291,9 +290,12 @@ export function createHistorySlice(set: StoreSet, get: StoreGet): Pick<EditorSta
         await db.flush();
         const setIds = new Set(ids);
         const items = get().trash.filter((item) => setIds.has(item.id));
-        await db.removeTrash([...setIds]);
+        const deadPageIds = items.flatMap((item) => ('pages' in item ? item.pages.map((p) => p.id) : []));
+        await db.removeTrash([...setIds], {
+          clearAll: items.length === get().trash.length,
+          knownDeadPageIds: deadPageIds,
+        });
         set({ trash: get().trash.filter((item) => !setIds.has(item.id)) });
-        await collectTrashAssets(items);
         void db.cleanupOrphanAssets().catch(() => {});
         get().notify(`已彻底删除 ${items.length} 项`);
       } catch (error) {

@@ -170,7 +170,8 @@ export function Ribbon({
   const tableContextActive = tableSelected || caret.inTable || Boolean(tableSelection?.inlineTableId);
   const tableTargetId = selectedTableBlock ? selectedTableBlock.id : (tableBlockActive?.blockId ?? resolvedInlineTableId);
   const multiCellTableTarget = Boolean(
-    (resolvedInlineTableId && (tableSelection?.selectedCount ?? 0) > 1)
+    selectedTableBlock
+    || (resolvedInlineTableId && (tableSelection?.selectedCount ?? 0) > 1)
     || (resolvedInlineTableId && currentEditorRange()?.collapsed !== false && tableSelection)
     || (tableBlockActive && (tableBlockActive.selectedCount > 1 || currentEditorRange()?.collapsed !== false)),
   );

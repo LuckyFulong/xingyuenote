@@ -1102,51 +1102,109 @@ async function listAssetIdsOnly(store: IDBObjectStore): Promise<string[]> {
   return rows.map((row) => row.id);
 }
 
+let orphanCleanupInFlight: Promise<number> | null = null;
+let orphanCleanupPending = false;
+
 /** Delete image blobs no block, trash item, revision, archive or custom template references. */
 export async function cleanupOrphanAssets(): Promise<number> {
-  await flush();
-  const db = await openDB();
-  const readonlyTx = db.transaction(['assets', 'blocks', 'trash', 'pageRevisions', 'pageHistoryOutbox', 'archives', META_STORE], 'readonly');
-  const [refs, allAssetIds] = await Promise.all([
-    collectReferencedAssetIds(readonlyTx),
-    listAssetIdsOnly(readonlyTx.objectStore('assets')),
-  ]);
-  const candidates = allAssetIds.filter((id) => !refs.has(id));
-  if (candidates.length === 0) return 0;
+  if (orphanCleanupInFlight) {
+    orphanCleanupPending = true;
+    return orphanCleanupInFlight;
+  }
+  const runOnce = async (): Promise<number> => {
+    await flush();
+    const db = await openDB();
+    const readonlyTx = db.transaction(['assets', 'blocks', 'trash', 'pageRevisions', 'pageHistoryOutbox', 'archives', META_STORE], 'readonly');
+    const [refs, allAssetIds] = await Promise.all([
+      collectReferencedAssetIds(readonlyTx),
+      listAssetIdsOnly(readonlyTx.objectStore('assets')),
+    ]);
+    const candidates = allAssetIds.filter((id) => !refs.has(id));
+    if (candidates.length === 0) return 0;
 
-  let removed = 0;
-  const fsFilesToDelete: { sha256: string; ext: string }[] = [];
-  await enqueueWrite(() => protectedWrite(['assets', 'blocks', 'trash', 'pageRevisions', 'pageHistoryOutbox', 'archives'], localGeneration, async (tx) => {
-    const liveRefs = await collectReferencedAssetIds(tx);
-    const assetStore = tx.objectStore('assets');
-    const removedIds = new Set<string>();
-    const removedFs: Asset[] = [];
-    for (const id of candidates) {
-      if (!liveRefs.has(id)) {
-        const existing = await reqToPromise(assetStore.get(id)) as Asset | undefined;
-        if (existing?.storage === 'fs' && existing.sha256) removedFs.push(existing);
-        assetStore.delete(id);
-        removedIds.add(id);
-        removed += 1;
-      }
-    }
-    if (removedFs.length > 0) {
-      const remainingHashes = new Set<string>();
-      await forEachStoreValue<Asset>(assetStore, (asset) => {
-        if (!removedIds.has(asset.id) && asset.sha256) remainingHashes.add(asset.sha256);
-      });
-      for (const asset of removedFs) {
-        if (asset.sha256 && !remainingHashes.has(asset.sha256)) {
-          fsFilesToDelete.push({ sha256: asset.sha256, ext: asset.ext || extractExtFromName(asset.name, asset.mime) });
+    let removed = 0;
+    const fsFilesToDelete: { sha256: string; ext: string }[] = [];
+    await enqueueWrite(() => protectedWrite(['assets', 'blocks', 'trash', 'pageRevisions', 'pageHistoryOutbox', 'archives'], localGeneration, async (tx) => {
+      const liveRefs = await collectReferencedAssetIds(tx);
+      const assetStore = tx.objectStore('assets');
+      const removedIds = new Set<string>();
+      const removedFs: Asset[] = [];
+      const toDelete = candidates.filter((id) => !liveRefs.has(id));
+      if (toDelete.length === 0) return;
+
+      if (toDelete.length > 16) {
+        const allAssets = (await reqToPromise(assetStore.getAll())) as Asset[];
+        const deleteSet = new Set(toDelete);
+        const remainingHashes = new Set<string>();
+        for (const asset of allAssets) {
+          if (deleteSet.has(asset.id)) {
+            if (asset.storage === 'fs' && asset.sha256) removedFs.push(asset);
+            assetStore.delete(asset.id);
+            removedIds.add(asset.id);
+            removed += 1;
+          } else if (asset.sha256) {
+            remainingHashes.add(asset.sha256);
+          }
+        }
+        const seenFs = new Set<string>();
+        for (const asset of removedFs) {
+          if (asset.sha256 && !remainingHashes.has(asset.sha256) && !seenFs.has(asset.sha256)) {
+            seenFs.add(asset.sha256);
+            fsFilesToDelete.push({ sha256: asset.sha256, ext: asset.ext || extractExtFromName(asset.name, asset.mime) });
+          }
+        }
+      } else {
+        for (const id of toDelete) {
+          const existing = await reqToPromise(assetStore.get(id)) as Asset | undefined;
+          if (existing?.storage === 'fs' && existing.sha256) removedFs.push(existing);
+          assetStore.delete(id);
+          removedIds.add(id);
+          removed += 1;
+        }
+        if (removedFs.length > 0) {
+          const remainingHashes = new Set<string>();
+          await forEachStoreValue<Asset>(assetStore, (asset) => {
+            if (!removedIds.has(asset.id) && asset.sha256) remainingHashes.add(asset.sha256);
+          });
+          const seenFs = new Set<string>();
+          for (const asset of removedFs) {
+            if (asset.sha256 && !remainingHashes.has(asset.sha256) && !seenFs.has(asset.sha256)) {
+              seenFs.add(asset.sha256);
+              fsFilesToDelete.push({ sha256: asset.sha256, ext: asset.ext || extractExtFromName(asset.name, asset.mime) });
+            }
+          }
         }
       }
+    }));
+
+    const FS_CHUNK = 12;
+    for (let i = 0; i < fsFilesToDelete.length; i += FS_CHUNK) {
+      const slice = fsFilesToDelete.slice(i, i + FS_CHUNK);
+      await Promise.all(slice.map(async (item) => {
+        await deleteVaultAttachment(item.sha256, item.ext).catch(() => {});
+        await deletePersistentPreviewForSha256(item.sha256).catch(() => {});
+      }));
+      if (i + FS_CHUNK < fsFilesToDelete.length) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
     }
-  }));
-  for (const item of fsFilesToDelete) {
-    await deleteVaultAttachment(item.sha256, item.ext).catch(() => {});
-    await deletePersistentPreviewForSha256(item.sha256).catch(() => {});
-  }
-  return removed;
+    return removed;
+  };
+
+  const task = (async () => {
+    let total = 0;
+    try {
+      do {
+        orphanCleanupPending = false;
+        total += await runOnce();
+      } while (orphanCleanupPending);
+      return total;
+    } finally {
+      orphanCleanupInFlight = null;
+    }
+  })();
+  orphanCleanupInFlight = task;
+  return task;
 }
 
 export async function deleteAsset(id: string): Promise<void> {
@@ -1351,27 +1409,71 @@ export async function restoreBlock(item: import('./types').BlockTrashItem): Prom
   }));
 }
 
-export async function removeTrash(ids: string[]): Promise<void> {
-  if (ids.length === 0) return;
+export async function removeTrash(
+  ids: string[],
+  options?: { clearAll?: boolean; knownDeadPageIds?: string[] },
+): Promise<void> {
+  if (ids.length === 0 && !options?.clearAll) return;
   await enqueueWrite(() => protectedWrite(['trash', 'pageRevisions', 'pageHistoryOutbox'], localGeneration, async (tx) => {
     const trashStore = tx.objectStore('trash');
     const revStore = tx.objectStore('pageRevisions');
     const outboxStore = tx.objectStore('pageHistoryOutbox');
     const metaStore = tx.objectStore(META_STORE);
-    const deadPageIds = new Set<string>();
-    for (const id of ids) {
-      const item = await reqToPromise(trashStore.get(id)) as TrashItem | undefined;
-      if (item && 'pages' in item && Array.isArray(item.pages)) {
-        for (const page of item.pages) deadPageIds.add(page.id);
+    const deadPageIds = new Set<string>(options?.knownDeadPageIds ?? []);
+
+    if (options?.clearAll) {
+      if (!options.knownDeadPageIds) {
+        const allTrash = (await reqToPromise(trashStore.getAll())) as TrashItem[];
+        for (const item of allTrash) {
+          if (item && 'pages' in item && Array.isArray(item.pages)) {
+            for (const page of item.pages) deadPageIds.add(page.id);
+          }
+        }
       }
-      trashStore.delete(id);
+      trashStore.clear();
+    } else if (ids.length > 8) {
+      const idSet = new Set(ids);
+      if (!options?.knownDeadPageIds) {
+        const allTrash = (await reqToPromise(trashStore.getAll())) as TrashItem[];
+        for (const item of allTrash) {
+          if (idSet.has(item.id) && 'pages' in item && Array.isArray(item.pages)) {
+            for (const page of item.pages) deadPageIds.add(page.id);
+          }
+        }
+      }
+      for (const id of idSet) trashStore.delete(id);
+    } else {
+      for (const id of ids) {
+        if (!options?.knownDeadPageIds) {
+          const item = await reqToPromise(trashStore.get(id)) as TrashItem | undefined;
+          if (item && 'pages' in item && Array.isArray(item.pages)) {
+            for (const page of item.pages) deadPageIds.add(page.id);
+          }
+        }
+        trashStore.delete(id);
+      }
     }
-    for (const pageId of deadPageIds) {
-      const revs = await reqToPromise(revStore.index('pageId').getAll(pageId)) as PageRevision[];
-      for (const rev of revs) revStore.delete(rev.id);
-      const pending = await reqToPromise(outboxStore.index('pageId').getAll(pageId)) as { id: string }[];
-      for (const row of pending) outboxStore.delete(row.id);
-      metaStore.delete(`revMeta:${pageId}`);
+
+    if (deadPageIds.size > 8) {
+      const [allRevs, allPending] = await Promise.all([
+        reqToPromise(revStore.getAll()) as Promise<PageRevision[]>,
+        reqToPromise(outboxStore.getAll()) as Promise<{ id: string; pageId?: string }[]>,
+      ]);
+      for (const rev of allRevs) {
+        if (deadPageIds.has(rev.pageId)) revStore.delete(rev.id);
+      }
+      for (const row of allPending) {
+        if (row.pageId && deadPageIds.has(row.pageId)) outboxStore.delete(row.id);
+      }
+      for (const pageId of deadPageIds) metaStore.delete(`revMeta:${pageId}`);
+    } else {
+      for (const pageId of deadPageIds) {
+        const revs = await reqToPromise(revStore.index('pageId').getAll(pageId)) as PageRevision[];
+        for (const rev of revs) revStore.delete(rev.id);
+        const pending = await reqToPromise(outboxStore.index('pageId').getAll(pageId)) as { id: string }[];
+        for (const row of pending) outboxStore.delete(row.id);
+        metaStore.delete(`revMeta:${pageId}`);
+      }
     }
   }));
 }

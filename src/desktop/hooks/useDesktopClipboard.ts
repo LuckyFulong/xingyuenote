@@ -164,6 +164,7 @@ export function useDesktopClipboard() {
     const runInternalPasteFallback = (targetEl: Element | null, activeEl: Element | null) => {
       const state = useStore.getState();
       if (state.readMode || state.demoMode) return false;
+      if (targetEl?.closest('input, textarea, select') || activeEl?.closest('input, textarea, select')) return false;
       if (state.clipboardSource === 'table' && state.clipboardTable && !state.clipboardTableSynced) {
         if (targetEl?.closest('.block-editable')) {
           insertTableHtmlAtCaret(state.clipboardTable);

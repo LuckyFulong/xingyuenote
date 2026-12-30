@@ -244,6 +244,23 @@ function applyHighlightToElement(target: HTMLElement, color: string) {
   target.appendChild(span);
 }
 
+function stripDescendantStyleProp(root: HTMLElement, cssProp: string, legacyFontAttr?: 'size' | 'face' | 'color') {
+  const nodes = Array.from(root.querySelectorAll<HTMLElement>('*')).reverse();
+  for (const el of nodes) {
+    if (el.closest('.inline-equation, .todo, .semantic-tag, pre, code')) continue;
+    if (el.style.getPropertyValue(cssProp)) {
+      el.style.removeProperty(cssProp);
+      if (!el.getAttribute('style')?.trim()) el.removeAttribute('style');
+    }
+    if (legacyFontAttr && el.tagName === 'FONT' && el.hasAttribute(legacyFontAttr)) {
+      el.removeAttribute(legacyFontAttr);
+    }
+    if ((el.tagName === 'SPAN' || el.tagName === 'FONT') && el.attributes.length === 0) {
+      unwrapNode(el);
+    }
+  }
+}
+
 /**
  * Apply a text-formatting action across one or more `<td>`/`<th>` elements.
  * Returns `true` if `action` was handled.
@@ -257,6 +274,7 @@ export function applyCellTextAction(targets: HTMLElement[], action: string): boo
       return value !== '700' && value !== 'bold' && Number(value) < 600;
     });
     targets.forEach((target) => {
+      stripDescendantStyleProp(target, 'font-weight');
       target.style.fontWeight = active ? '700' : '400';
       if (!active) target.querySelectorAll('b, strong').forEach((el) => unwrapNode(el));
     });
@@ -266,6 +284,7 @@ export function applyCellTextAction(targets: HTMLElement[], action: string): boo
   if (action === 'italic') {
     const active = targets.some((target) => getComputedStyle(target).fontStyle !== 'italic');
     targets.forEach((target) => {
+      stripDescendantStyleProp(target, 'font-style');
       target.style.fontStyle = active ? 'italic' : 'normal';
       if (!active) target.querySelectorAll('i, em').forEach((el) => unwrapNode(el));
     });
@@ -300,13 +319,21 @@ export function applyCellTextAction(targets: HTMLElement[], action: string): boo
 
   if (action.startsWith('fontSize:')) {
     const size = Number(action.slice('fontSize:'.length));
-    if (Number.isFinite(size)) targets.forEach((target) => { target.style.fontSize = `${size}px`; });
+    if (Number.isFinite(size)) {
+      targets.forEach((target) => {
+        stripDescendantStyleProp(target, 'font-size', 'size');
+        target.style.fontSize = `${size}px`;
+      });
+    }
     return true;
   }
 
   if (action.startsWith('fontFamily:')) {
     const family = action.slice('fontFamily:'.length);
-    targets.forEach((target) => { target.style.fontFamily = family; });
+    targets.forEach((target) => {
+      stripDescendantStyleProp(target, 'font-family', 'face');
+      target.style.fontFamily = family;
+    });
     return true;
   }
 
@@ -316,15 +343,13 @@ export function applyCellTextAction(targets: HTMLElement[], action: string): boo
       targets.forEach((target) => {
         target.style.removeProperty('color');
         if (!target.getAttribute('style')?.trim()) target.removeAttribute('style');
-        target.querySelectorAll<HTMLElement>('span[style*="color"], font[color]').forEach((el) => {
-          if (el.tagName === 'FONT') el.removeAttribute('color');
-          else el.style.removeProperty('color');
-          if (!el.getAttribute('style')?.trim()) el.removeAttribute('style');
-          if (el.tagName === 'SPAN' && el.attributes.length === 0) unwrapNode(el);
-        });
+        stripDescendantStyleProp(target, 'color', 'color');
       });
     } else {
-      targets.forEach((target) => { target.style.color = color; });
+      targets.forEach((target) => {
+        stripDescendantStyleProp(target, 'color', 'color');
+        target.style.color = color;
+      });
     }
     return true;
   }
@@ -367,14 +392,8 @@ export function transformCellHtml(html: string, action: string): string {
   else if (action.startsWith('highlight:')) applyHighlightToElement(host, action.slice('highlight:'.length));
   else if (action.startsWith('textColor:')) {
     const color = action.slice('textColor:'.length);
-    if (color === 'auto') {
-      host.querySelectorAll<HTMLElement>('span[style*="color"], font[color]').forEach((el) => {
-        if (el.tagName === 'FONT') el.removeAttribute('color');
-        else el.style.removeProperty('color');
-        if (!el.getAttribute('style')?.trim()) el.removeAttribute('style');
-        if (el.tagName === 'SPAN' && el.attributes.length === 0) unwrapNode(el);
-      });
-    } else if (host.textContent?.trim()) {
+    stripDescendantStyleProp(host, 'color', 'color');
+    if (color !== 'auto' && host.textContent?.trim()) {
       const span = document.createElement('span');
       span.style.color = color;
       while (host.firstChild) span.appendChild(host.firstChild);
@@ -382,6 +401,7 @@ export function transformCellHtml(html: string, action: string): string {
     }
   } else if (action.startsWith('fontSize:')) {
     const size = Number(action.slice('fontSize:'.length));
+    stripDescendantStyleProp(host, 'font-size', 'size');
     if (Number.isFinite(size) && host.textContent?.trim()) {
       const span = document.createElement('span');
       span.style.fontSize = `${size}px`;
@@ -390,6 +410,7 @@ export function transformCellHtml(html: string, action: string): string {
     }
   } else if (action.startsWith('fontFamily:')) {
     const family = action.slice('fontFamily:'.length);
+    stripDescendantStyleProp(host, 'font-family', 'face');
     if (host.textContent?.trim()) {
       const span = document.createElement('span');
       span.style.fontFamily = family;

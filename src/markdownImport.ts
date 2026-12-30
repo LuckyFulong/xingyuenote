@@ -42,6 +42,29 @@ function formatInlinePlain(chunk: string): string {
   };
 
   let out = chunk;
+  const imgTokens: string[] = [];
+  const stashImg = (src: string, rawAlt: string) => {
+    let alt = rawAlt.trim();
+    let width: number | undefined;
+    const pipeIdx = alt.lastIndexOf('|');
+    if (pipeIdx >= 0) {
+      const sizeMatch = /^(\d{2,4})(?:x\d{2,4})?$/i.exec(alt.slice(pipeIdx + 1).trim());
+      if (sizeMatch) {
+        width = Math.max(40, Math.min(1600, Number.parseInt(sizeMatch[1], 10)));
+        alt = alt.slice(0, pipeIdx).trim();
+      }
+    }
+    const style = width ? `width:${width}px;max-width:100%` : 'max-width:100%';
+    const token = `MYNOTEMDIMG${imgTokens.length}END`;
+    imgTokens.push(`<img class="inline-image" src="${escapeHtml(src)}" alt="${escapeHtml(alt || 'image')}" style="${style}" />`);
+    return token;
+  };
+  // Standard markdown remote images ![alt](https://... "optional title")
+  out = out.replace(/!\[([^\]]*)\]\((?:<(https?:\/\/[^>\n]+)>|(https?:\/\/[^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)/gi, (full, rawAlt: string, angleUrl: string | undefined, plainUrl: string | undefined) => {
+    const rawUrl = (angleUrl ?? plainUrl ?? '').trim();
+    if (!rawUrl) return full;
+    return stashImg(rawUrl, rawAlt);
+  });
   // Standard markdown links [label](url) or [label](<file:///path with spaces>)
   out = out.replace(/\[([^\]]+)\]\((?:<(file:\/\/[^>\n]+)>|(https?:\/\/[^\s)]+|mailto:[^\s)]+|file:\/\/[^\s)]+))\)/gi, (_, label: string, angleUrl: string | undefined, plainUrl: string | undefined) => {
     const rawUrl = (angleUrl ?? plainUrl ?? '').trim();
@@ -77,6 +100,9 @@ function formatInlinePlain(chunk: string): string {
   out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
   out = out.replace(/==([^=]+)==/g, '<span style="background-color: #fff3a1">$1</span>');
 
+  for (let idx = 0; idx < imgTokens.length; idx += 1) {
+    out = out.split(`MYNOTEMDIMG${idx}END`).join(imgTokens[idx]);
+  }
   for (let idx = 0; idx < linkTokens.length; idx += 1) {
     out = out.split(`MYNOTELINK${idx}END`).join(linkTokens[idx]);
   }
