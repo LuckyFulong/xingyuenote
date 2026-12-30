@@ -881,7 +881,12 @@ async function toPngBlob(blob: Blob): Promise<Blob> {
   canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
   bitmap.close();
   return new Promise((resolve, reject) => {
-    canvas.toBlob((png) => (png ? resolve(png) : reject(new Error('图片转换失败'))), 'image/png');
+    canvas.toBlob((png) => {
+      canvas.width = 0;
+      canvas.height = 0;
+      if (png) resolve(png);
+      else reject(new Error('图片转换失败'));
+    }, 'image/png');
   });
 }
 

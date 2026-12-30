@@ -149,6 +149,17 @@ export function ImageLightbox() {
         return;
       }
       if (inInput) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
+        const selectedText = window.getSelection()?.toString() ?? '';
+        if (!selectedText && !isCapacitorRuntime()) {
+          event.preventDefault();
+          void copyImageAssetToClipboard(assetId).then(
+            (ok) => useStore.getState().notify(ok ? '已复制原图到剪贴板' : '复制原图失败'),
+            () => useStore.getState().notify('复制原图失败'),
+          );
+          return;
+        }
+      }
       if (event.key === '+' || event.key === '=') applyScale(scaleRef.current + 0.25);
       else if (event.key === '-') applyScale(scaleRef.current - 0.25);
       else if (event.key === '0') resetView();
@@ -524,6 +535,22 @@ export function ImageLightbox() {
           <button
             type="button"
             className="lightbox-caption-trigger"
+            title="复制原图到剪贴板 (Ctrl+C)"
+            aria-label="复制原图"
+            onClick={() => {
+              if (!assetId) return;
+              void copyImageAssetToClipboard(assetId).then(
+                (ok) => useStore.getState().notify(ok ? '已复制原图到剪贴板' : '复制原图失败'),
+                () => useStore.getState().notify('复制原图失败'),
+              );
+            }}
+          >
+            <FluentIcon icon={Copy24Regular} size={13} />
+            <span>复制原图</span>
+          </button>
+          <button
+            type="button"
+            className="lightbox-caption-trigger"
             title="图片另存为…"
             aria-label="图片另存为"
             onClick={() => {
@@ -539,7 +566,7 @@ export function ImageLightbox() {
             <span>另存为</span>
           </button>
           <span className="lightbox-hud-tip">
-            滚轮缩放 · 拖动平移 · 点击空白处关闭
+            Ctrl+C 复制原图 · 滚轮缩放 · 拖动平移 · 点击空白处关闭
           </span>
         </div>
       )}
@@ -555,12 +582,12 @@ export function ImageLightbox() {
             onClick={() => {
               setCtxMenu(null);
               void copyImageAssetToClipboard(assetId).then(
-                (ok) => useStore.getState().notify(ok ? '已复制图片' : '复制图片失败'),
-                () => useStore.getState().notify('复制图片失败'),
+                (ok) => useStore.getState().notify(ok ? '已复制原图到剪贴板' : '复制原图失败'),
+                () => useStore.getState().notify('复制原图失败'),
               );
             }}
           >
-            <FluentIcon icon={Copy24Regular} size={14} /> 复制图片
+            <FluentIcon icon={Copy24Regular} size={14} /> 复制原图
           </button>
           <button
             className="menu-item"

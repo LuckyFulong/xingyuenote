@@ -1410,6 +1410,8 @@ fn open_quick_capture_window_impl(app: &AppHandle) -> Result<(), String> {
     .focused(true)
     .build()
     .map_err(|e| format!("创建快速笔记窗口失败：{e}"))?;
+    #[cfg(windows)]
+    configure_webview_permissions(&window);
     let _ = window.set_focus();
     Ok(())
 }
@@ -2048,13 +2050,27 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 fn configure_webview_permissions(window: &tauri::WebviewWindow) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2PermissionRequestedEventArgs2, ICoreWebView2PermissionRequestedEventArgs3,
-        ICoreWebView2Profile4, ICoreWebView2_13, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        ICoreWebView2Profile4, ICoreWebView2_13, COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY,
+        COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+        COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE, COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS,
+        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS,
         COREWEBVIEW2_PERMISSION_STATE_ALLOW,
     };
     use webview2_com::{
         take_pwstr, PermissionRequestedEventHandler, SetPermissionStateCompletedHandler,
     };
     use windows_core::{Interface, HSTRING, PWSTR};
+
+    const ALLOWED_PERMISSIONS: &[webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PERMISSION_KIND] = &[
+        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+        COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY,
+        COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS,
+        COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS,
+        COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE,
+    ];
 
     let _ = window.with_webview(|platform_webview| unsafe {
         let Ok(core) = platform_webview.controller().CoreWebView2() else {
@@ -2074,30 +2090,31 @@ fn configure_webview_permissions(window: &tauri::WebviewWindow) {
                         "http://127.0.0.1:5173",
                     ] {
                         let origin_h = HSTRING::from(origin);
-                        let completed =
-                            SetPermissionStateCompletedHandler::create(Box::new(|_| Ok(())));
-                        let _ = profile4.SetPermissionState(
-                            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
-                            &origin_h,
-                            COREWEBVIEW2_PERMISSION_STATE_ALLOW,
-                            &completed,
-                        );
+                        for &kind in ALLOWED_PERMISSIONS {
+                            let completed =
+                                SetPermissionStateCompletedHandler::create(Box::new(|_| Ok(())));
+                            let _ = profile4.SetPermissionState(
+                                kind,
+                                &origin_h,
+                                COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                                &completed,
+                            );
+                        }
                     }
                 }
             }
         }
 
         // 2. Also handle live PermissionRequested events cleanly (suppressing
-        //    the browser prompt and persisting ALLOW in profile).
+        //    browser prompts like "http://tauri.localhost 想要查看剪贴板..." and
+        //    persisting ALLOW in profile for trusted local app origins).
         let mut token: i64 = 0;
         let handler = PermissionRequestedEventHandler::create(Box::new(|_sender, args| {
             let Some(args) = args else {
                 return Ok(());
             };
             let mut kind = Default::default();
-            if args.PermissionKind(&mut kind).is_ok()
-                && kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
-            {
+            if args.PermissionKind(&mut kind).is_ok() && ALLOWED_PERMISSIONS.contains(&kind) {
                 let mut uri = PWSTR::null();
                 let allowed = if args.Uri(&mut uri).is_ok() {
                     let uri_str = take_pwstr(uri);

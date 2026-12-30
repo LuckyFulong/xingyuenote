@@ -332,9 +332,9 @@ export function scheduleSilentStartupUpdateCheck(delayMs = 5_000): () => void {
 
   const timer = setTimeout(() => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    markSilentAutoCheckRan();
     void checkForAppUpdate()
       .then((info) => {
+        markSilentAutoCheckRan();
         if (!info.available) return;
         if (readIgnoredVersion() === info.version) return;
         setUiState({
@@ -343,7 +343,7 @@ export function scheduleSilentStartupUpdateCheck(delayMs = 5_000): () => void {
         });
       })
       .catch(() => {
-        /* Silent failure on background startup check */
+        /* Silent failure on background startup check; do not consume 24h cooldown */
       });
   }, delayMs);
 
