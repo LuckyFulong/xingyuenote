@@ -61,7 +61,14 @@ import { DesktopIntegrationSection } from './DesktopIntegrationSection';
 import { ShortcutsSection } from './ShortcutsSection';
 import { OcrSettingsSection } from './OcrSettingsSection';
 import { FONT_OPTIONS } from '../../editor';
-import { DEFAULT_EDITOR_FONT_SIZE, DEFAULT_EDITOR_FONT_SIZE_OPTIONS, updateUiPreferences, useUiPreferences } from './uiPreferences';
+import {
+  AUTO_LOCK_IDLE_MINUTES_OPTIONS,
+  DEFAULT_AUTO_LOCK_IDLE_MINUTES,
+  DEFAULT_EDITOR_FONT_SIZE,
+  DEFAULT_EDITOR_FONT_SIZE_OPTIONS,
+  updateUiPreferences,
+  useUiPreferences,
+} from './uiPreferences';
 import { getVaultInfo, hasNativeAttachmentVault, openVaultDirectory, setVaultDataDir, type VaultInfo } from '../../attachmentVault';
 import { clearLocalFolderSyncConfig, loadLocalFolderSyncConfig, pickLocalSyncDirectory, saveLocalFolderSyncConfig } from '../../localFolderSync';
 import { getAutoSyncState, refreshAutoSyncConfig } from '../../autoSyncScheduler';
@@ -175,6 +182,13 @@ const SETTINGS_SEARCH_INDEX: SearchIndexEntry[] = [
     keywords: '历史 版本 快照 回收站 保留 清理',
   },
   {
+    tab: 'editor',
+    tabLabel: '编辑器与排版',
+    title: '密码与自动锁定',
+    desc: '设置加密笔记闲置自动锁定时间、离开页面/分节自动锁定与托盘锁定策略',
+    keywords: '密码 加密 锁定 自动锁定 闲置 分节 托盘 lock password security',
+  },
+  {
     tab: 'storage',
     tabLabel: '存储与备份',
     title: '整库备份、恢复与危险操作',
@@ -254,6 +268,8 @@ export function SettingsDialog() {
   const toggleTrash = useStore((s) => s.toggleTrash);
   const outlineNumbering = useStore((s) => s.outlineNumbering);
   const setOutlineNumbering = useStore((s) => s.setOutlineNumbering);
+  const unlockedCount = useStore((s) => s.unlockedIds.length);
+  const lockAllProtected = useStore((s) => s.lockAllProtected);
   const notebookCount = useStore((s) => s.notebooks.length);
   const pageCount = useStore((s) => s.pages.length);
   const blockCount = useStore((s) => s.blocks.length);
@@ -877,6 +893,83 @@ export function SettingsDialog() {
                               aria-label="启动时默认进入只读阅读模式"
                             >
                               <span className="switch-knob" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="settings-section-block">
+                      <div className="settings-section-header">
+                        <h3 className="settings-section-overline">密码与自动锁定</h3>
+                      </div>
+                      <div className="settings-list-card">
+                        <div className="settings-row-item">
+                          <div className="settings-row-info">
+                            <div className="settings-row-title">闲置无操作自动锁定加密内容</div>
+                            <div className="settings-row-desc">在设定时间内未操作时，自动重新锁定全部已解锁的加密页面与分节并清除内存密钥</div>
+                          </div>
+                          <div className="settings-row-control" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                            <AppSelect
+                              aria-label="闲置自动锁定时间"
+                              className="settings-select"
+                              disabled={!uiPrefs.autoLockIdleEnabled}
+                              value={uiPrefs.autoLockIdleMinutes}
+                              onChange={(e) => updateUiPreferences({ autoLockIdleMinutes: Number(e.target.value) })}
+                            >
+                              {AUTO_LOCK_IDLE_MINUTES_OPTIONS.map((mins) => (
+                                <option key={mins} value={mins}>
+                                  {mins} 分钟{mins === DEFAULT_AUTO_LOCK_IDLE_MINUTES ? '（默认）' : ''}
+                                </option>
+                              ))}
+                            </AppSelect>
+                            <button
+                              type="button"
+                              className={`switch ${uiPrefs.autoLockIdleEnabled ? 'is-on' : ''}`}
+                              onClick={() => updateUiPreferences({ autoLockIdleEnabled: !uiPrefs.autoLockIdleEnabled })}
+                              role="switch"
+                              aria-pressed={uiPrefs.autoLockIdleEnabled}
+                              aria-checked={uiPrefs.autoLockIdleEnabled}
+                              aria-label="闲置无操作自动锁定加密内容"
+                            >
+                              <span className="switch-knob" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="settings-row-item">
+                          <div className="settings-row-info">
+                            <div className="settings-row-title">离开受密码保护的页面或分节时立即锁定</div>
+                            <div className="settings-row-desc">默认关闭以方便对照阅读；开启后切换到其他页面或分节时会立刻重新上锁</div>
+                          </div>
+                          <div className="settings-row-control">
+                            <button
+                              type="button"
+                              className={`switch ${uiPrefs.autoLockOnLeaveProtected ? 'is-on' : ''}`}
+                              onClick={() => updateUiPreferences({ autoLockOnLeaveProtected: !uiPrefs.autoLockOnLeaveProtected })}
+                              role="switch"
+                              aria-pressed={uiPrefs.autoLockOnLeaveProtected}
+                              aria-checked={uiPrefs.autoLockOnLeaveProtected}
+                              aria-label="离开受密码保护的页面或分节时立即锁定"
+                            >
+                              <span className="switch-knob" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="settings-row-item" style={{ borderBottom: 0 }}>
+                          <div className="settings-row-info">
+                            <div className="settings-row-title">窗口隐藏到系统托盘时自动锁定</div>
+                            <div className="settings-row-desc">点击窗口右上角 × 最小化到托盘或退出应用时，会立即自动锁定所有已解锁的加密内容</div>
+                          </div>
+                          <div className="settings-row-control">
+                            <button
+                              type="button"
+                              className="btn compact"
+                              disabled={unlockedCount === 0}
+                              onClick={() => lockAllProtected()}
+                            >
+                              {unlockedCount > 0 ? `立即全部锁定 (${unlockedCount})` : '均已锁定'}
                             </button>
                           </div>
                         </div>

@@ -321,7 +321,7 @@ export interface EditorState {
   clearTargetLock: (kind: 'page' | 'section', id: string) => void;
   unlockTarget: (kind: 'page' | 'section', id: string, password: string) => Promise<boolean>;
   lockTarget: (id: string, options?: { silent?: boolean }) => void;
-  lockAllProtected: () => void;
+  lockAllProtected: (options?: { silent?: boolean }) => void;
   toggleSettings: (open?: boolean) => void;
   toggleTrash: (open?: boolean, focusId?: string | null) => void;
   toggleRail: () => void;

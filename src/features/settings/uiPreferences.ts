@@ -9,12 +9,20 @@ export interface UiPreferences {
   defaultFontFamily: string;
   /** Default font size in px for note content (clamped 10..32, default 15). */
   defaultFontSize: number;
+  /** Whether unlocked encrypted notes auto-lock after idle timeout (desktop, default true). */
+  autoLockIdleEnabled: boolean;
+  /** Idle timeout in minutes before locking unlocked encrypted notes (default 5). */
+  autoLockIdleMinutes: number;
+  /** Whether leaving an unlocked encrypted page/section locks it immediately on desktop (default false). */
+  autoLockOnLeaveProtected: boolean;
 }
 
 const STORAGE_KEY = 'xingyuenote.ui.preferences.v1';
 
 export const DEFAULT_EDITOR_FONT_SIZE = 15;
 export const DEFAULT_EDITOR_FONT_SIZE_OPTIONS = [12, 13, 14, 15, 16, 17, 18, 20, 22, 24] as const;
+export const DEFAULT_AUTO_LOCK_IDLE_MINUTES = 5;
+export const AUTO_LOCK_IDLE_MINUTES_OPTIONS = [1, 3, 5, 10, 15, 30, 60] as const;
 
 const DEFAULT_PREFS: UiPreferences = {
   focusWritingMode: false,
@@ -22,7 +30,17 @@ const DEFAULT_PREFS: UiPreferences = {
   defaultReadModeOnLaunch: false,
   defaultFontFamily: '',
   defaultFontSize: DEFAULT_EDITOR_FONT_SIZE,
+  autoLockIdleEnabled: true,
+  autoLockIdleMinutes: DEFAULT_AUTO_LOCK_IDLE_MINUTES,
+  autoLockOnLeaveProtected: false,
 };
+
+function sanitizeAutoLockMinutes(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num) || num <= 0) return DEFAULT_AUTO_LOCK_IDLE_MINUTES;
+  const rounded = Math.round(num);
+  return Math.max(1, Math.min(240, rounded));
+}
 
 function sanitizeFontSize(value: unknown): number {
   const num = typeof value === 'number' ? value : Number(value);
@@ -58,6 +76,9 @@ function loadPrefs(): UiPreferences {
       defaultReadModeOnLaunch: typeof parsed.defaultReadModeOnLaunch === 'boolean' ? parsed.defaultReadModeOnLaunch : false,
       defaultFontFamily: sanitizeFontFamily(parsed.defaultFontFamily),
       defaultFontSize: sanitizeFontSize(parsed.defaultFontSize),
+      autoLockIdleEnabled: typeof parsed.autoLockIdleEnabled === 'boolean' ? parsed.autoLockIdleEnabled : true,
+      autoLockIdleMinutes: sanitizeAutoLockMinutes(parsed.autoLockIdleMinutes),
+      autoLockOnLeaveProtected: typeof parsed.autoLockOnLeaveProtected === 'boolean' ? parsed.autoLockOnLeaveProtected : false,
     };
   } catch {
     return { ...DEFAULT_PREFS };
@@ -76,6 +97,9 @@ function persistPrefs(prefs: UiPreferences): void {
       defaultReadModeOnLaunch: prefs.defaultReadModeOnLaunch,
       defaultFontFamily: prefs.defaultFontFamily,
       defaultFontSize: prefs.defaultFontSize,
+      autoLockIdleEnabled: prefs.autoLockIdleEnabled,
+      autoLockIdleMinutes: prefs.autoLockIdleMinutes,
+      autoLockOnLeaveProtected: prefs.autoLockOnLeaveProtected,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
   } catch {
@@ -97,6 +121,9 @@ export function updateUiPreferences(patch: Partial<UiPreferences>): UiPreference
     defaultFontSize: patch.defaultFontSize !== undefined
       ? sanitizeFontSize(patch.defaultFontSize)
       : currentPrefs.defaultFontSize,
+    autoLockIdleMinutes: patch.autoLockIdleMinutes !== undefined
+      ? sanitizeAutoLockMinutes(patch.autoLockIdleMinutes)
+      : currentPrefs.autoLockIdleMinutes,
   };
   currentPrefs = next;
   applyEditorTypographyPrefs(currentPrefs);

@@ -3,7 +3,7 @@ import { useStore } from './store';
 import { broadcastWrite, initSync } from './sync';
 import { loadTrash, runAutoStorageMaintenance, setBlockPersistTransform, setCommitHandler, setConflictHandler, setHistoryErrorHandler } from './db';
 import { setActiveAssetLockResolver } from './assets';
-import { EncryptedSectionLockedError, encryptBlockAtRest, getSessionLockKey, isBlockEncrypted, resolveLockTargetId } from './security';
+import { EncryptedSectionLockedError, encryptBlockAtRest, getSessionLockKey, isBlockEncrypted, isIdleLockSuspended, resolveLockTargetId } from './security';
 import { initAutoSyncRuntime, notifyAutoSyncLocalWrite, notifyAutoSyncPageSwitch, refreshAutoSyncConfig } from './autoSyncScheduler';
 import { initAutoOcrRuntime } from './features/ocr/autoOcrQueue';
 import { isCloudSyncActive, readActiveSyncChannel, readSyncEnabled } from './syncChannels';
@@ -17,7 +17,7 @@ import { loadPendingPkceSession } from './oauthPkce';
 import { ErrorBoundary } from './shared/ui/ErrorBoundary';
 import { FluentGradientDefs } from './shared/ui/FluentIcon';
 import { AppUpdateBanner } from './shared/ui/AppUpdateBanner';
-import './features/settings/uiPreferences';
+import { getUiPreferences } from './features/settings/uiPreferences';
 
 const initialShellMode = resolveUiShellMode();
 let preloadedDesktopComponent: ComponentType | null = null;
@@ -419,6 +419,129 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let lastActivityAt = Date.now();
+    const markActivity = () => {
+      lastActivityAt = Date.now();
+    };
+    const activityEvents = ['pointerdown', 'keydown', 'wheel', 'input'] as const;
+    for (const evt of activityEvents) {
+      window.addEventListener(evt, markActivity, { passive: true, capture: true });
+    }
+
+    const checkIdleLock = () => {
+      if (isIdleLockSuspended()) {
+        lastActivityAt = Date.now();
+        return;
+      }
+      const state = useStore.getState();
+      if (state.unlockedIds.length === 0) {
+        lastActivityAt = Date.now();
+        return;
+      }
+      const prefs = getUiPreferences();
+      if (!prefs.autoLockIdleEnabled) return;
+      const idleMs = Math.max(1, prefs.autoLockIdleMinutes) * 60 * 1000;
+      if (Date.now() - lastActivityAt >= idleMs) {
+        const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        state.lockAllProtected({ silent: hidden });
+        lastActivityAt = Date.now();
+      }
+    };
+
+    const idleTimer = window.setInterval(checkIdleLock, 15_000);
+
+    // Track desktop page/section switches for optional "lock on leave protected" preference.
+    let prevPageId = useStore.getState().currentPageId;
+    let prevSectionId = useStore.getState().currentSectionId;
+    let prevUnlockedCount = useStore.getState().unlockedIds.length;
+    const unsubLockTrack = useStore.subscribe((state) => {
+      if (state.unlockedIds.length > prevUnlockedCount) {
+        lastActivityAt = Date.now();
+      }
+      prevUnlockedCount = state.unlockedIds.length;
+
+      const nextPageId = state.currentPageId;
+      const nextSectionId = state.currentSectionId;
+      if (nextPageId === prevPageId && nextSectionId === prevSectionId) return;
+
+      const oldPageId = prevPageId;
+      const oldSectionId = prevSectionId;
+      prevPageId = nextPageId;
+      prevSectionId = nextSectionId;
+
+      if (shellMode !== 'desktop') return;
+      if (!getUiPreferences().autoLockOnLeaveProtected) return;
+      if (state.unlockedIds.length === 0 || isIdleLockSuspended()) return;
+
+      if (oldPageId && oldPageId !== nextPageId) {
+        const oldPage = state.pages.find((p) => p.id === oldPageId);
+        if (oldPage?.lockHash && state.unlockedIds.includes(oldPage.id)) {
+          state.lockTarget(oldPage.id, { silent: true });
+        }
+      }
+      if (oldSectionId && oldSectionId !== nextSectionId) {
+        const oldSection = state.sections.find((s) => s.id === oldSectionId);
+        if (oldSection?.lockHash && useStore.getState().unlockedIds.includes(oldSection.id)) {
+          useStore.getState().lockTarget(oldSection.id, { silent: true });
+        }
+      }
+    });
+
+    // Mobile (Android): lock immediately on app background / screen off.
+    // Desktop: re-check idle timeout immediately when waking from sleep / returning to window.
+    const lockForBackground = () => {
+      if (isIdleLockSuspended()) return;
+      const state = useStore.getState();
+      if (state.unlockedIds.length === 0) return;
+      state.lockAllProtected({ silent: true });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (shellMode === 'mobile' || isCapacitorRuntime()) {
+          lockForBackground();
+        }
+      } else if (document.visibilityState === 'visible') {
+        checkIdleLock();
+      }
+    };
+    const onPageHide = () => {
+      if (shellMode === 'mobile' || isCapacitorRuntime()) {
+        lockForBackground();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+
+    // Desktop (Windows): lock immediately when user closes window to system tray.
+    let disposed = false;
+    let unlistenTray: (() => void) | null = null;
+    const tauriEvent = (window as unknown as {
+      __TAURI__?: { event?: { listen?: (name: string, cb: () => void) => Promise<() => void> } };
+    }).__TAURI__?.event;
+    if (tauriEvent?.listen) {
+      void tauriEvent.listen('app-hidden-to-tray', () => {
+        lockForBackground();
+      }).then((fn) => {
+        if (disposed) fn();
+        else unlistenTray = fn;
+      }).catch(() => {});
+    }
+
+    return () => {
+      disposed = true;
+      window.clearInterval(idleTimer);
+      for (const evt of activityEvents) {
+        window.removeEventListener(evt, markActivity, true);
+      }
+      unsubLockTrack();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      unlistenTray?.();
+    };
+  }, [ready, shellMode]);
 
   useEffect(() => {
     if (!ready) return;

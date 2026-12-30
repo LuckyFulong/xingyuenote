@@ -106,7 +106,7 @@ export function DesktopIntegrationSection() {
     try {
       const next = await tauriInvoke<boolean>('set_autostart_enabled', { enabled: !autostart });
       setAutostart(Boolean(next));
-      notify(next ? '已开启开机自动启动' : '已关闭开机自动启动');
+      notify(next ? '已开启开机静默自启（后台启动到系统托盘）' : '已关闭开机自动启动');
     } catch (error) {
       notify(error instanceof Error ? error.message : '设置开机自启失败');
     } finally {
@@ -260,14 +260,14 @@ export function DesktopIntegrationSection() {
           文件时会用本应用打开并导入为新页面。
         </p>
         <div className="setting-row">
-          <span>开机自动启动星月笔记</span>
+          <span>开机静默自启（后台启动到系统托盘）</span>
           <button
             className={`switch ${autostart ? 'is-on' : ''}`}
             onClick={() => { void toggleAutostart(); }}
             role="switch"
             aria-pressed={Boolean(autostart)}
             aria-checked={Boolean(autostart)}
-            aria-label="开机自动启动星月笔记"
+            aria-label="开机静默自启（后台启动到系统托盘）"
             disabled={autostartBusy || autostart === null}
           >
             <span className="switch-knob" />

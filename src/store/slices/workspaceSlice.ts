@@ -683,7 +683,7 @@ export function createWorkspaceSlice(set: StoreSet, get: StoreGet): Pick<EditorS
       if (!options?.silent) get().notify('已立即锁定并清除内存密钥');
     },
 
-    lockAllProtected() {
+    lockAllProtected(options) {
       const stateSnap = get();
       const sectionById = new Map(stateSnap.sections.map((s) => [s.id, s]));
       const pageById = new Map(stateSnap.pages.map((p) => [p.id, p]));
@@ -721,7 +721,9 @@ export function createWorkspaceSlice(set: StoreSet, get: StoreGet): Pick<EditorS
           ...(histLocked ? { historyPageId: null, historyRevisions: [], selectedRevisionId: null } : {}),
         };
       });
-      get().notify('已锁定所有受密码保护的内容并清除内存密钥');
+      if (!options?.silent) {
+        get().notify('已锁定所有受密码保护的内容并清除内存密钥');
+      }
     },
 
     toggleSettings(open) {

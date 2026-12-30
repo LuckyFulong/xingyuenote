@@ -1,6 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use reqwest::Url;
@@ -1293,9 +1294,19 @@ struct DesktopIntegrationState {
     pending_actions: Mutex<VecDeque<DesktopAction>>,
     pending_files: Mutex<VecDeque<PathBuf>>,
     quick_note_shortcut: Mutex<String>,
+    suppress_initial_show: AtomicBool,
     clipper: Arc<ClipperBridgeState>,
     lan_sync: Arc<LanSyncState>,
     http_client: reqwest::Client,
+}
+
+const AUTOSTART_ARG: &str = "--autostart";
+
+fn is_silent_autostart_args(args: &[String], has_open_files: bool) -> bool {
+    !has_open_files
+        && args
+            .iter()
+            .any(|arg| arg == AUTOSTART_ARG || arg == "--silent")
 }
 
 impl Default for DesktopIntegrationState {
@@ -1310,6 +1321,7 @@ impl Default for DesktopIntegrationState {
             pending_actions: Mutex::new(VecDeque::new()),
             pending_files: Mutex::new(VecDeque::new()),
             quick_note_shortcut: Mutex::new(QUICK_NOTE_SHORTCUT_LABEL.to_string()),
+            suppress_initial_show: AtomicBool::new(false),
             clipper: Arc::new(ClipperBridgeState::default()),
             lan_sync: Arc::new(LanSyncState::default()),
             http_client,
@@ -1374,6 +1386,9 @@ fn find_open_files(args: &[String], cwd: Option<&Path>) -> Vec<PathBuf> {
 }
 
 fn show_main_window(app: &AppHandle) {
+    app.state::<DesktopIntegrationState>()
+        .suppress_initial_show
+        .store(false, Ordering::SeqCst);
     if let Some(splash) = app.get_webview_window("splashscreen") {
         let _ = splash.destroy();
     }
@@ -1479,6 +1494,16 @@ fn quick_capture_open_in_main(app: AppHandle, page_id: String) {
 
 #[tauri::command]
 fn finish_splash(app: AppHandle) {
+    let state = app.state::<DesktopIntegrationState>();
+    if state.suppress_initial_show.swap(false, Ordering::SeqCst) {
+        if let Some(splash) = app.get_webview_window("splashscreen") {
+            let _ = splash.destroy();
+        }
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.emit("app-hidden-to-tray", ());
+        }
+        return;
+    }
     show_main_window(&app);
 }
 
@@ -2150,7 +2175,10 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let cwd_path = PathBuf::from(cwd);
             let files = find_open_files(&args, Some(&cwd_path));
-            show_main_window(app);
+            let silent_args: Vec<String> = args.iter().skip(1).cloned().collect();
+            if !is_silent_autostart_args(&silent_args, !files.is_empty()) {
+                show_main_window(app);
+            }
             if !files.is_empty() {
                 queue_pending_files(app, files);
                 dispatch_desktop_action(app, DesktopAction::OpenFile);
@@ -2168,7 +2196,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
+            Some(vec![AUTOSTART_ARG]),
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -2176,12 +2204,30 @@ pub fn run() {
             let cwd = std::env::current_dir().ok();
             let initial_args: Vec<String> = std::env::args().skip(1).collect();
             let files = find_open_files(&initial_args, cwd.as_deref());
+            let silent_autostart = is_silent_autostart_args(&initial_args, !files.is_empty());
             if !files.is_empty() {
                 queue_pending_files(app.handle(), files);
                 let state = app.state::<DesktopIntegrationState>();
                 if let Ok(mut queue) = state.pending_actions.lock() {
                     queue.push_back(DesktopAction::OpenFile);
                 };
+            }
+
+            if silent_autostart {
+                app.state::<DesktopIntegrationState>()
+                    .suppress_initial_show
+                    .store(true, Ordering::SeqCst);
+                if let Some(splash) = app.get_webview_window("splashscreen") {
+                    let _ = splash.destroy();
+                }
+            } else if let Some(splash) = app.get_webview_window("splashscreen") {
+                let _ = splash.show();
+            }
+
+            // Upgrade legacy autostart registry entries (created before --autostart was added)
+            // so existing users who already enabled autostart also boot silently to tray.
+            if app.autolaunch().is_enabled().unwrap_or(false) {
+                let _ = app.autolaunch().enable();
             }
 
             setup_tray(app)?;
@@ -2234,7 +2280,7 @@ pub fn run() {
                     start_lan_sync_thread(app.handle().clone(), lan);
                 }
             }
-            {
+            if !silent_autostart {
                 let app_handle = app.handle().clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(5));
@@ -2415,5 +2461,13 @@ mod tests {
         assert!(should_strip_header_on_cross_origin("Authorization"));
         assert!(should_strip_header_on_cross_origin("cookie"));
         assert!(!should_strip_header_on_cross_origin("Content-Type"));
+    }
+
+    #[test]
+    fn detects_silent_autostart_launch_args() {
+        assert!(is_silent_autostart_args(&["--autostart".to_string()], false));
+        assert!(is_silent_autostart_args(&["--silent".to_string()], false));
+        assert!(!is_silent_autostart_args(&[], false));
+        assert!(!is_silent_autostart_args(&["--autostart".to_string()], true));
     }
 }
