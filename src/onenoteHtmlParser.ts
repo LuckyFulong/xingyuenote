@@ -374,6 +374,71 @@ export function formatOneNoteGraphError(
   return `Microsoft Graph 请求失败（HTTP ${status}）`;
 }
 
+/**
+ * Smooth token-bucket pacer for Microsoft Graph OneNote API requests.
+ * Allows short bursts (e.g. catalog load or small sections) at full speed, then paces sustained
+ * traffic around ~80 req/min (750ms/slot) to stay comfortably beneath Microsoft's ~120 req/min
+ * consumer OneNote throttle ceiling, and coordinates shared 429 cooldown windows across workers.
+ */
+export class OneNoteGraphPacer {
+  private tokens: number;
+  private lastRefillMs: number;
+  private throttleUntilMs = 0;
+  private nextReservedMs = 0;
+  private readonly burstCapacity: number;
+  private readonly intervalMs: number;
+
+  constructor(options?: { burstCapacity?: number; intervalMs?: number; nowMs?: number }) {
+    this.burstCapacity = Math.max(1, options?.burstCapacity ?? 10);
+    this.intervalMs = Math.max(50, options?.intervalMs ?? 750);
+    this.tokens = this.burstCapacity;
+    this.lastRefillMs = options?.nowMs ?? Date.now();
+  }
+
+  private refill(nowMs: number): void {
+    if (nowMs <= this.lastRefillMs) return;
+    const gained = (nowMs - this.lastRefillMs) / this.intervalMs;
+    if (gained > 0) {
+      this.tokens = Math.min(this.burstCapacity, this.tokens + gained);
+      this.lastRefillMs = nowMs;
+    }
+  }
+
+  reserveSlot(nowMs = Date.now()): { waitMs: number; reason: 'none' | 'throttle' | 'pace' } {
+    if (this.throttleUntilMs > nowMs) {
+      const slotAt = Math.max(this.throttleUntilMs, this.nextReservedMs);
+      this.nextReservedMs = slotAt + this.intervalMs;
+      this.tokens = 0;
+      this.lastRefillMs = slotAt;
+      return { waitMs: Math.max(0, slotAt - nowMs), reason: 'throttle' };
+    }
+
+    this.refill(nowMs);
+    if (this.tokens >= 1 && nowMs >= this.nextReservedMs) {
+      this.tokens -= 1;
+      return { waitMs: 0, reason: 'none' };
+    }
+
+    const tokenWaitMs = this.tokens >= 1 ? 0 : Math.ceil((1 - this.tokens) * this.intervalMs);
+    const slotAt = Math.max(nowMs + tokenWaitMs, this.nextReservedMs);
+    this.nextReservedMs = slotAt + this.intervalMs;
+    this.tokens = Math.max(0, this.tokens - 1);
+    this.lastRefillMs = Math.max(this.lastRefillMs, nowMs);
+    return { waitMs: Math.max(0, slotAt - nowMs), reason: 'pace' };
+  }
+
+  recordThrottle(waitMs: number, nowMs = Date.now()): void {
+    if (waitMs <= 0) return;
+    const until = nowMs + waitMs;
+    if (until > this.throttleUntilMs) {
+      this.throttleUntilMs = until;
+    }
+    this.tokens = 0;
+    this.lastRefillMs = Math.max(this.lastRefillMs, this.throttleUntilMs);
+    this.nextReservedMs = Math.max(this.nextReservedMs, this.throttleUntilMs);
+  }
+}
+
 export function isOneNotePasswordProtectedError(status: number, bodyText: string): boolean {
   return (status === 403 || status === 400) && /password|protected|10004|20117/i.test(bodyText);
 }

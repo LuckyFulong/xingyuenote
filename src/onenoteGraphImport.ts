@@ -37,6 +37,7 @@ import {
   isOneNotePasswordProtectedError,
   isRetryableOneNoteHttpStatus,
   ONENOTE_FAILED_PAGE_PLACEHOLDER_HTML,
+  OneNoteGraphPacer,
   parseOneNoteGraphHtml,
 } from './onenoteHtmlParser.ts';
 import { isTauriRuntime, tauriInvoke } from './platform.ts';
@@ -554,12 +555,11 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-let graphThrottleUntilMs = 0;
+// Smooth Graph pacer (~80 req/min sustained after a 10-request burst) + shared 429 cooldown gate.
+const graphPacer = new OneNoteGraphPacer({ burstCapacity: 10, intervalMs: 750 });
 
 function recordGraphThrottle(waitMs: number): void {
-  if (waitMs > 0) {
-    graphThrottleUntilMs = Math.max(graphThrottleUntilMs, Date.now() + waitMs);
-  }
+  graphPacer.recordThrottle(waitMs);
 }
 
 async function sleepWithCountdown(
@@ -585,11 +585,15 @@ async function waitForGraphThrottleGate(
   signal?: AbortSignal,
   onWait?: (message: string) => void,
 ): Promise<void> {
-  const remaining = graphThrottleUntilMs - Date.now();
-  if (remaining <= 0) return;
-  await sleepWithCountdown(remaining, signal, onWait
-    ? (sec) => onWait(`微软 OneNote 接口限流冷却中，将在 ${sec} 秒后自动继续…`)
-    : undefined);
+  const { waitMs, reason } = graphPacer.reserveSlot();
+  if (waitMs <= 0) return;
+  if (reason === 'throttle') {
+    await sleepWithCountdown(waitMs, signal, onWait
+      ? (sec) => onWait(`微软 OneNote 接口限流冷却中，将在 ${sec} 秒后自动继续…`)
+      : undefined);
+  } else {
+    await sleep(waitMs, signal);
+  }
   throwIfAborted(signal);
 }
 
@@ -732,20 +736,23 @@ async function downloadGraphBinaryToVault(
   expectImage = false,
   extHint?: string,
   signal?: AbortSignal,
-): Promise<{ result: VaultFetchResult | null; reason?: string }> {
+  onWait?: (message: string) => void,
+): Promise<{ result: VaultFetchResult | null; reason?: string; skipped?: boolean }> {
   if (!isTauriRuntime() || signal?.aborted || url.trim().toLowerCase().startsWith('data:')) {
-    return { result: null };
+    return { result: null, skipped: true };
   }
   const candidates = buildOneNoteResourceDownloadCandidates(url, fallbackUrl);
   let lastReason = '未知错误';
   let refreshedOnce = false;
+  let graphThrottledOut = false;
   for (const candidate of candidates) {
     if (signal?.aborted) return { result: null, reason: '导入已取消' };
+    if (candidate.withAuth && graphThrottledOut) continue;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       if (signal?.aborted) return { result: null, reason: '导入已取消' };
       if (candidate.withAuth) {
         try {
-          await waitForGraphThrottleGate(signal);
+          await waitForGraphThrottleGate(signal, onWait);
         } catch {
           return { result: null, reason: '导入已取消' };
         }
@@ -782,8 +789,19 @@ async function downloadGraphBinaryToVault(
           });
           if (payload.status === 429) recordGraphThrottle(waitMs);
           if (attempt < 2) {
-            await sleep(waitMs, signal);
+            await sleepWithCountdown(waitMs, signal, onWait
+              ? (sec) => onWait(
+                payload.status === 429
+                  ? `微软 OneNote 接口触发限流（HTTP 429），正在自动等待 ${sec} 秒后继续下载资源…`
+                  : `微软 OneNote 资源繁忙（HTTP ${payload.status}），${sec} 秒后重试…`,
+              )
+              : undefined);
             continue;
+          }
+          if (payload.status === 429 && candidate.withAuth) {
+            graphThrottledOut = true;
+            lastReason = 'HTTP 429（微软接口限流）';
+            break;
           }
         }
         const detail = payload.error ? `: ${payload.error.slice(0, 80)}` : '';
@@ -807,6 +825,7 @@ async function downloadGraphBinary(
   fallbackUrl?: string,
   expectImage = false,
   signal?: AbortSignal,
+  onWait?: (message: string) => void,
 ): Promise<{ blob: Blob | null; reason?: string }> {
   if (signal?.aborted) return { blob: null, reason: '导入已取消' };
   if (url.trim().toLowerCase().startsWith('data:')) {
@@ -817,14 +836,16 @@ async function downloadGraphBinary(
   const candidates = buildOneNoteResourceDownloadCandidates(url, fallbackUrl);
   let lastReason = '未知错误';
   let refreshedOnce = false;
+  let graphThrottledOut = false;
 
   for (const candidate of candidates) {
     if (signal?.aborted) return { blob: null, reason: '导入已取消' };
+    if (candidate.withAuth && graphThrottledOut) continue;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       if (signal?.aborted) return { blob: null, reason: '导入已取消' };
       if (candidate.withAuth) {
         try {
-          await waitForGraphThrottleGate(signal);
+          await waitForGraphThrottleGate(signal, onWait);
         } catch {
           return { blob: null, reason: '导入已取消' };
         }
@@ -868,8 +889,19 @@ async function downloadGraphBinary(
             });
             if (payload.status === 429) recordGraphThrottle(waitMs);
             if (attempt < 2) {
-              await sleep(waitMs, signal);
+              await sleepWithCountdown(waitMs, signal, onWait
+                ? (sec) => onWait(
+                  payload.status === 429
+                    ? `微软 OneNote 接口触发限流（HTTP 429），正在自动等待 ${sec} 秒后继续下载资源…`
+                    : `微软 OneNote 资源繁忙（HTTP ${payload.status}），${sec} 秒后重试…`,
+                )
+                : undefined);
               continue;
+            }
+            if (payload.status === 429 && candidate.withAuth) {
+              graphThrottledOut = true;
+              lastReason = 'HTTP 429（微软接口限流）';
+              break;
             }
           }
           const detail = payload.error ? `: ${payload.error.slice(0, 80)}` : '';
@@ -905,8 +937,19 @@ async function downloadGraphBinary(
           });
           if (res.status === 429) recordGraphThrottle(waitMs);
           if (attempt < 2) {
-            await sleep(waitMs, signal);
+            await sleepWithCountdown(waitMs, signal, onWait
+              ? (sec) => onWait(
+                res.status === 429
+                  ? `微软 OneNote 接口触发限流（HTTP 429），正在自动等待 ${sec} 秒后继续下载资源…`
+                  : `微软 OneNote 资源繁忙（HTTP ${res.status}），${sec} 秒后重试…`,
+              )
+              : undefined);
             continue;
+          }
+          if (res.status === 429 && candidate.withAuth) {
+            graphThrottledOut = true;
+            lastReason = 'HTTP 429（微软接口限流）';
+            break;
           }
         }
         lastReason = `HTTP ${res.status}`;
@@ -1260,13 +1303,14 @@ async function populateOneNotePageFromHtml(params: {
   signal?: AbortSignal;
   batch?: ImportBatchBuffer;
   pageHasLock?: boolean;
+  onSubProgress?: (phase: string) => void;
 }): Promise<{
   mediaCount: number;
   attachmentCount: number;
   warnings: string[];
   failedItems: OneNoteFailedItem[];
 }> {
-  const { pageId, pageTitle, rawHtml, tokenRef, signal, batch, pageHasLock = false } = params;
+  const { pageId, pageTitle, rawHtml, tokenRef, signal, batch, pageHasLock = false, onSubProgress } = params;
   const st = useStore.getState();
   const parsed = parseOneNoteGraphHtml(rawHtml);
   const warnings: string[] = [];
@@ -1275,6 +1319,19 @@ async function populateOneNotePageFromHtml(params: {
   let attachmentCount = 0;
   let blockZ = 0;
   const canUseDirectVault = isTauriRuntime() && !pageHasLock;
+
+  const totalMediaItems =
+    parsed.blocks.reduce((sum, b) => sum + b.images.length, 0) + parsed.attachments.length;
+  let finishedMediaItems = 0;
+  const reportMediaTick = () => {
+    finishedMediaItems += 1;
+    if (totalMediaItems > 1) {
+      onSubProgress?.(`下载图片与附件 (${finishedMediaItems}/${totalMediaItems})`);
+    }
+  };
+  if (totalMediaItems >= 3) {
+    onSubProgress?.(`下载图片与附件 (0/${totalMediaItems})`);
+  }
 
   if (parsed.blocks.length === 0) {
     blockZ += 1;
@@ -1309,48 +1366,57 @@ async function populateOneNotePageFromHtml(params: {
       reason?: string;
     }> = [];
 
-    // Controlled 3-way concurrency for per-block images
+    // Controlled 3-way concurrency for per-block images (Graph URLs are smoothly paced via graphPacer)
     const imgOutcomes = await runWithConcurrency(blk.images, 3, async (imgRef) => {
       if (signal?.aborted) return { imgRef, assetId: null as string | null, reason: '导入已取消' };
-      const isSvgHint = /svg/i.test(imgRef.mime || '');
-      if (canUseDirectVault && !isSvgHint && !imgRef.url.trim().toLowerCase().startsWith('data:')) {
-        const vaultRes = await downloadGraphBinaryToVault(
-          imgRef.url,
-          tokenRef,
-          imgRef.fallbackUrl,
-          true,
-          inferImageExt(imgRef.mime),
-          signal,
-        );
-        if (vaultRes.result) {
-          const r = vaultRes.result;
-          const isSvgMime = /svg/i.test(r.mime || '');
-          if (!isSvgMime && typeof r.width === 'number' && r.width > 0 && typeof r.height === 'number' && r.height > 0) {
-            const registered = await registerPreStagedImageAsset({
-              sha256: r.sha256,
-              ext: r.ext,
-              size: r.size,
-              width: r.width,
-              height: r.height,
-              name: `onenote-${imgRef.alt.slice(0, 24) || 'img'}.${r.ext}`,
-              mime: r.mime || imgRef.mime || 'image/png',
-              targetPageId: pageId,
-            });
-            if (registered) return { imgRef, assetId: registered.id, reason: undefined };
+      try {
+        const isSvgHint = /svg/i.test(imgRef.mime || '');
+        if (canUseDirectVault && !isSvgHint && !imgRef.url.trim().toLowerCase().startsWith('data:')) {
+          const vaultRes = await downloadGraphBinaryToVault(
+            imgRef.url,
+            tokenRef,
+            imgRef.fallbackUrl,
+            true,
+            inferImageExt(imgRef.mime),
+            signal,
+            onSubProgress,
+          );
+          if (vaultRes.result) {
+            const r = vaultRes.result;
+            const isSvgMime = /svg/i.test(r.mime || '');
+            if (!isSvgMime && typeof r.width === 'number' && r.width > 0 && typeof r.height === 'number' && r.height > 0) {
+              const registered = await registerPreStagedImageAsset({
+                sha256: r.sha256,
+                ext: r.ext,
+                size: r.size,
+                width: r.width,
+                height: r.height,
+                name: `onenote-${imgRef.alt.slice(0, 24) || 'img'}.${r.ext}`,
+                mime: r.mime || imgRef.mime || 'image/png',
+                targetPageId: pageId,
+              });
+              if (registered) return { imgRef, assetId: registered.id, reason: undefined };
+            }
+            // Only fall through to browser decode when the binary succeeded but lacked dimensions / was SVG.
+          } else if (!vaultRes.skipped) {
+            // Direct vault HTTP download already exhausted retries on the same Rust HTTP client; do not double-retry.
+            return { imgRef, assetId: null as string | null, reason: vaultRes.reason };
           }
         }
+        const downloaded = await downloadGraphBinary(imgRef.url, tokenRef, imgRef.fallbackUrl, true, signal, onSubProgress);
+        if (downloaded.blob) {
+          const ext = inferImageExt(downloaded.blob.type || imgRef.mime);
+          const asset = await createAsset(
+            downloaded.blob,
+            `onenote-${imgRef.alt.slice(0, 24) || 'img'}.${ext}`,
+            { targetPageId: pageId },
+          );
+          return { imgRef, assetId: asset.id, reason: undefined };
+        }
+        return { imgRef, assetId: null as string | null, reason: downloaded.reason };
+      } finally {
+        reportMediaTick();
       }
-      const downloaded = await downloadGraphBinary(imgRef.url, tokenRef, imgRef.fallbackUrl, true, signal);
-      if (downloaded.blob) {
-        const ext = inferImageExt(downloaded.blob.type || imgRef.mime);
-        const asset = await createAsset(
-          downloaded.blob,
-          `onenote-${imgRef.alt.slice(0, 24) || 'img'}.${ext}`,
-          { targetPageId: pageId },
-        );
-        return { imgRef, assetId: asset.id, reason: undefined };
-      }
-      return { imgRef, assetId: null as string | null, reason: downloaded.reason };
     });
 
     for (const outcome of imgOutcomes) {
@@ -1379,36 +1445,42 @@ async function populateOneNotePageFromHtml(params: {
 
     const inlineAttOutcomes = await runWithConcurrency(inlineAtts, 3, async (att) => {
       if (signal?.aborted) return { att, saved: null as { assetId: string; size: number; mime: string } | null, reason: '导入已取消' };
-      if (canUseDirectVault && !att.url.trim().toLowerCase().startsWith('data:')) {
-        const extHint = att.name.includes('.') ? att.name.split('.').pop()?.toLowerCase() : undefined;
-        const vaultRes = await downloadGraphBinaryToVault(att.url, tokenRef, undefined, false, extHint, signal);
-        if (vaultRes.result) {
-          const r = vaultRes.result;
-          const resolvedMime = att.mime || r.mime || 'application/octet-stream';
-          const registered = await registerPreStagedFileAsset({
-            sha256: r.sha256,
-            ext: r.ext,
-            size: r.size,
-            name: att.name,
-            mime: resolvedMime,
-            targetPageId: pageId,
-          });
-          if (registered) {
-            return { att, saved: { assetId: registered.id, size: r.size, mime: resolvedMime }, reason: undefined };
+      try {
+        if (canUseDirectVault && !att.url.trim().toLowerCase().startsWith('data:')) {
+          const extHint = att.name.includes('.') ? att.name.split('.').pop()?.toLowerCase() : undefined;
+          const vaultRes = await downloadGraphBinaryToVault(att.url, tokenRef, undefined, false, extHint, signal, onSubProgress);
+          if (vaultRes.result) {
+            const r = vaultRes.result;
+            const resolvedMime = att.mime || r.mime || 'application/octet-stream';
+            const registered = await registerPreStagedFileAsset({
+              sha256: r.sha256,
+              ext: r.ext,
+              size: r.size,
+              name: att.name,
+              mime: resolvedMime,
+              targetPageId: pageId,
+            });
+            if (registered) {
+              return { att, saved: { assetId: registered.id, size: r.size, mime: resolvedMime }, reason: undefined };
+            }
+          } else if (!vaultRes.skipped) {
+            return { att, saved: null, reason: vaultRes.reason };
           }
         }
+        const downloaded = await downloadGraphBinary(att.url, tokenRef, undefined, false, signal, onSubProgress);
+        if (downloaded.blob) {
+          const resolvedMime = att.mime || downloaded.blob.type || 'application/octet-stream';
+          const asset = await createFileAsset(downloaded.blob, att.name, resolvedMime, { targetPageId: pageId });
+          return {
+            att,
+            saved: { assetId: asset.id, size: asset.size ?? downloaded.blob.size, mime: resolvedMime },
+            reason: undefined,
+          };
+        }
+        return { att, saved: null, reason: downloaded.reason };
+      } finally {
+        reportMediaTick();
       }
-      const downloaded = await downloadGraphBinary(att.url, tokenRef, undefined, false, signal);
-      if (downloaded.blob) {
-        const resolvedMime = att.mime || downloaded.blob.type || 'application/octet-stream';
-        const asset = await createFileAsset(downloaded.blob, att.name, resolvedMime, { targetPageId: pageId });
-        return {
-          att,
-          saved: { assetId: asset.id, size: asset.size ?? downloaded.blob.size, mime: resolvedMime },
-          reason: undefined,
-        };
-      }
-      return { att, saved: null, reason: downloaded.reason };
     });
 
     for (const outcome of inlineAttOutcomes) {
@@ -1500,36 +1572,42 @@ async function populateOneNotePageFromHtml(params: {
   const trailingAtts = parsed.attachments.filter((att) => !(att.token && consumedAttachmentTokens.has(att.token)));
   const trailingOutcomes = await runWithConcurrency(trailingAtts, 3, async (att) => {
     if (signal?.aborted) return { att, saved: null as { assetId: string; size: number; mime: string } | null, reason: '导入已取消' };
-    if (canUseDirectVault && !att.url.trim().toLowerCase().startsWith('data:')) {
-      const extHint = att.name.includes('.') ? att.name.split('.').pop()?.toLowerCase() : undefined;
-      const vaultRes = await downloadGraphBinaryToVault(att.url, tokenRef, undefined, false, extHint, signal);
-      if (vaultRes.result) {
-        const r = vaultRes.result;
-        const resolvedMime = att.mime || r.mime || 'application/octet-stream';
-        const registered = await registerPreStagedFileAsset({
-          sha256: r.sha256,
-          ext: r.ext,
-          size: r.size,
-          name: att.name,
-          mime: resolvedMime,
-          targetPageId: pageId,
-        });
-        if (registered) {
-          return { att, saved: { assetId: registered.id, size: r.size, mime: resolvedMime }, reason: undefined };
+    try {
+      if (canUseDirectVault && !att.url.trim().toLowerCase().startsWith('data:')) {
+        const extHint = att.name.includes('.') ? att.name.split('.').pop()?.toLowerCase() : undefined;
+        const vaultRes = await downloadGraphBinaryToVault(att.url, tokenRef, undefined, false, extHint, signal, onSubProgress);
+        if (vaultRes.result) {
+          const r = vaultRes.result;
+          const resolvedMime = att.mime || r.mime || 'application/octet-stream';
+          const registered = await registerPreStagedFileAsset({
+            sha256: r.sha256,
+            ext: r.ext,
+            size: r.size,
+            name: att.name,
+            mime: resolvedMime,
+            targetPageId: pageId,
+          });
+          if (registered) {
+            return { att, saved: { assetId: registered.id, size: r.size, mime: resolvedMime }, reason: undefined };
+          }
+        } else if (!vaultRes.skipped) {
+          return { att, saved: null, reason: vaultRes.reason };
         }
       }
+      const downloaded = await downloadGraphBinary(att.url, tokenRef, undefined, false, signal, onSubProgress);
+      if (downloaded.blob) {
+        const resolvedMime = att.mime || downloaded.blob.type || 'application/octet-stream';
+        const asset = await createFileAsset(downloaded.blob, att.name, resolvedMime, { targetPageId: pageId });
+        return {
+          att,
+          saved: { assetId: asset.id, size: asset.size ?? downloaded.blob.size, mime: resolvedMime },
+          reason: undefined,
+        };
+      }
+      return { att, saved: null, reason: downloaded.reason };
+    } finally {
+      reportMediaTick();
     }
-    const downloaded = await downloadGraphBinary(att.url, tokenRef, undefined, false, signal);
-    if (downloaded.blob) {
-      const resolvedMime = att.mime || downloaded.blob.type || 'application/octet-stream';
-      const asset = await createFileAsset(downloaded.blob, att.name, resolvedMime, { targetPageId: pageId });
-      return {
-        att,
-        saved: { assetId: asset.id, size: asset.size ?? downloaded.blob.size, mime: resolvedMime },
-        reason: undefined,
-      };
-    }
-    return { att, saved: null, reason: downloaded.reason };
   });
 
   for (const outcome of trailingOutcomes) {
@@ -1929,6 +2007,14 @@ export async function importOneNoteCloudSections(
             signal,
             batch,
             pageHasLock: secHasLock,
+            onSubProgress: (phase) => {
+              onProgress?.({
+                current: donePages,
+                total: totalWork,
+                phase,
+                detail: `${section.label} / ${item.meta.title}`,
+              });
+            },
           });
           importedMedia += populated.mediaCount;
           importedAttachments += populated.attachmentCount;
@@ -2023,6 +2109,10 @@ export async function retryOneNoteFailedItems(
       continue;
     }
 
+    const reportRetrySub = (phase: string) => {
+      onProgress?.({ current: i + 1, total, phase, detail: item.pageTitle });
+    };
+
     if (item.kind === 'page') {
       try {
         const rawHtml = await graphFetchWithRetry(
@@ -2030,6 +2120,7 @@ export async function retryOneNoteFailedItems(
           tokenRef,
           'text/html',
           signal,
+          reportRetrySub,
         );
         useStore.getState().discardBlock(item.placeholderBlockId);
         const populated = await populateOneNotePageFromHtml({
@@ -2038,6 +2129,7 @@ export async function retryOneNoteFailedItems(
           rawHtml,
           tokenRef,
           signal,
+          onSubProgress: reportRetrySub,
         });
         recoveredPages += 1;
         recoveredMedia += populated.mediaCount;
@@ -2061,7 +2153,7 @@ export async function retryOneNoteFailedItems(
     }
 
     if (item.kind === 'image') {
-      const downloaded = await downloadGraphBinary(item.url, tokenRef, item.fallbackUrl, true);
+      const downloaded = await downloadGraphBinary(item.url, tokenRef, item.fallbackUrl, true, signal, reportRetrySub);
       if (downloaded.blob) {
         const ext = inferImageExt(downloaded.blob.type || item.mime);
         const asset = await createAsset(
@@ -2090,7 +2182,7 @@ export async function retryOneNoteFailedItems(
     }
 
     if (item.kind === 'attachment') {
-      const downloaded = await downloadGraphBinary(item.url, tokenRef);
+      const downloaded = await downloadGraphBinary(item.url, tokenRef, undefined, false, signal, reportRetrySub);
       if (downloaded.blob) {
         const resolvedMime = item.mime || downloaded.blob.type || 'application/octet-stream';
         const blk = item.blockId && item.placeholderMarker

@@ -11,6 +11,7 @@ import {
   isOneNotePasswordProtectedError,
   isRetryableOneNoteHttpStatus,
   ONENOTE_FAILED_PAGE_PLACEHOLDER_HTML,
+  OneNoteGraphPacer,
   parseOneNoteGraphHtml,
   parseOneNoteRetryAfterMs,
 } from './onenoteHtmlParser.ts';
@@ -312,4 +313,29 @@ test('parseOneNoteGraphHtml extracts img src even when OCR alt text contains lit
   assert.ok(parsed.blocks[0].html.includes(parsed.blocks[0].images[0].token));
   assert.ok(parsed.blocks[0].html.includes('结尾段落'));
   assert.ok(!parsed.blocks[0].html.includes('<img'), 'Raw un-downloaded <img> tag should be replaced with token');
+});
+
+test('OneNoteGraphPacer permits short bursts, staggers sustained traffic, and coordinates 429 cooldowns', () => {
+  let now = 10_000;
+  const pacer = new OneNoteGraphPacer({ burstCapacity: 3, intervalMs: 750, nowMs: now });
+
+  // First 3 burst requests proceed immediately
+  assert.deepEqual(pacer.reserveSlot(now), { waitMs: 0, reason: 'none' });
+  assert.deepEqual(pacer.reserveSlot(now), { waitMs: 0, reason: 'none' });
+  assert.deepEqual(pacer.reserveSlot(now), { waitMs: 0, reason: 'none' });
+
+  // Concurrent sustained requests stagger cleanly at 750ms intervals
+  assert.deepEqual(pacer.reserveSlot(now), { waitMs: 750, reason: 'pace' });
+  assert.deepEqual(pacer.reserveSlot(now), { waitMs: 1500, reason: 'pace' });
+  assert.deepEqual(pacer.reserveSlot(now), { waitMs: 2250, reason: 'pace' });
+
+  // Recording a 429 cooldown pauses all workers together and staggers them after cooldown
+  now = 15_000;
+  pacer.recordThrottle(30_000, now);
+  assert.deepEqual(pacer.reserveSlot(now), { waitMs: 30_000, reason: 'throttle' });
+  assert.deepEqual(pacer.reserveSlot(now), { waitMs: 30_750, reason: 'throttle' });
+
+  // After sufficient idle time past cooldown, burst refills cleanly
+  now = 60_000;
+  assert.deepEqual(pacer.reserveSlot(now), { waitMs: 0, reason: 'none' });
 });
