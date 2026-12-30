@@ -76,8 +76,7 @@ import { getSyncCoordinatorState } from '../../syncCoordinator';
 import { runActiveCloudSync } from '../../cloudSyncActions';
 import { readActiveSyncChannel, readSyncEnabled } from '../../syncChannels';
 import { runScopedExport, type ExportFormat, type ExportLayout, type ExportScope } from '../../exportBundle';
-import { importSingleDocumentFile } from '../../documentImport';
-import { MigrationCenterModal, type MigrationTab } from '../../shared/ui/MigrationCenterModal';
+import { MigrationCenterModal } from '../../shared/ui/MigrationCenterModal';
 import { isCapacitorRuntime, isTauriRuntime } from '../../platform';
 import '../../shared/ui/Dialogs.css';
 import './SettingsPage.css';
@@ -352,8 +351,7 @@ export function SettingsDialog() {
   const [exportNumberPrefix, setExportNumberPrefix] = useState(true);
   const [exportFrontmatter, setExportFrontmatter] = useState(true);
   const [exportSkipLocked, setExportSkipLocked] = useState(false);
-  const [migrationModalTab, setMigrationModalTab] = useState<MigrationTab | null>(null);
-  const [importingBusy, setImportingBusy] = useState(false);
+  const [transferMode, setTransferMode] = useState<'export' | 'import'>('export');
   const [archives, setArchives] = useState<NotebookArchive[]>([]);
   const [rollingBackups, setRollingBackups] = useState<RollingBackupEntry[]>([]);
   const [restoringRolling, setRestoringRolling] = useState<string | null>(null);
@@ -602,7 +600,12 @@ export function SettingsDialog() {
                         key={`${hit.tab}-${hit.title}`}
                         type="button"
                         className="settings-search-hit"
-                        onClick={() => selectTab(hit.tab)}
+                        onClick={() => {
+                          if (hit.tab === 'export') {
+                            setTransferMode(hit.title.includes('导入') ? 'import' : 'export');
+                          }
+                          selectTab(hit.tab);
+                        }}
                       >
                         <div className="settings-row-info">
                           <div className="settings-row-title">{hit.title}</div>
@@ -1567,206 +1570,187 @@ export function SettingsDialog() {
 
                 {activeTab === 'export' && (
                   <>
-                    <div className="settings-view-header">
-                      <h1 className="settings-view-title">导入与导出</h1>
-                      <p className="settings-view-subtitle">
-                        将笔记按层级导出为通用文档，或从 Obsidian、OneNote 及本地文件夹一键迁移。
-                      </p>
+                    <div className="settings-view-header settings-transfer-header">
+                      <div>
+                        <h1 className="settings-view-title">导入与导出</h1>
+                        <p className="settings-view-subtitle">
+                          按层级导出为开放文档，或直接在此从 OneNote、Obsidian 与本地文件迁入。
+                        </p>
+                      </div>
+                      <div className="segmented settings-transfer-switch" role="tablist" aria-label="导入导出模式">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={transferMode === 'export'}
+                          className={transferMode === 'export' ? 'is-on' : ''}
+                          onClick={() => setTransferMode('export')}
+                        >
+                          <FluentIcon icon={ArrowDownload24Regular} size={14} /> 导出笔记
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={transferMode === 'import'}
+                          className={transferMode === 'import' ? 'is-on' : ''}
+                          onClick={() => setTransferMode('import')}
+                        >
+                          <FluentIcon icon={ArrowUpload24Regular} size={14} /> 导入与迁移
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="settings-section-block">
-                      <div className="settings-section-header">
-                        <h3 className="settings-section-overline">导出中心</h3>
-                      </div>
-                      <div className="settings-card">
-                        <p className="setting-note" style={{ margin: 0 }}>
-                          多页导出默认按「笔记本 / 分节 / 页面」拆分为独立文件打包。平时也可直接在左侧笔记本、分节或页面上右键 →「导出」快捷导出。
-                        </p>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <div className="setting-row" style={{ flexWrap: 'wrap', gap: 10 }}>
-                            <span>导出范围</span>
-                            <div className="segmented">
-                              <button type="button" className={exportScope === 'page' ? 'is-on' : ''} disabled={!currentPage} onClick={() => setExportScope('page')}>
-                                当前页面
-                              </button>
-                              <button type="button" className={exportScope === 'section' ? 'is-on' : ''} disabled={!currentSection || sectionPageCount === 0} onClick={() => setExportScope('section')}>
-                                当前分节 ({sectionPageCount})
-                              </button>
-                              <button type="button" className={exportScope === 'notebook' ? 'is-on' : ''} disabled={!notebook || notebookPageCount === 0} onClick={() => setExportScope('notebook')}>
-                                当前笔记本 ({notebookPageCount})
-                              </button>
-                              <button type="button" className={exportScope === 'all' ? 'is-on' : ''} disabled={pageCount === 0} onClick={() => setExportScope('all')}>
-                                全部笔记本 ({notebookCount} 本)
-                              </button>
+                    {transferMode === 'export' ? (
+                      <div className="settings-section-block">
+                        <div className="settings-list-card settings-export-card">
+                          <div className="settings-row-item settings-export-row">
+                            <div className="settings-row-info">
+                              <div className="settings-row-title">导出范围</div>
+                              <div className="settings-row-desc">平时也可直接在左侧笔记本、分节或页面上右键 →「导出」</div>
+                            </div>
+                            <div className="settings-row-control">
+                              <div className="segmented">
+                                <button type="button" className={exportScope === 'page' ? 'is-on' : ''} disabled={!currentPage} onClick={() => setExportScope('page')}>
+                                  当前页面
+                                </button>
+                                <button type="button" className={exportScope === 'section' ? 'is-on' : ''} disabled={!currentSection || sectionPageCount === 0} onClick={() => setExportScope('section')}>
+                                  当前分节 ({sectionPageCount})
+                                </button>
+                                <button type="button" className={exportScope === 'notebook' ? 'is-on' : ''} disabled={!notebook || notebookPageCount === 0} onClick={() => setExportScope('notebook')}>
+                                  当前笔记本 ({notebookPageCount})
+                                </button>
+                                <button type="button" className={exportScope === 'all' ? 'is-on' : ''} disabled={pageCount === 0} onClick={() => setExportScope('all')}>
+                                  全部 ({notebookCount} 本)
+                                </button>
+                              </div>
                             </div>
                           </div>
 
-                          <div className="setting-row" style={{ flexWrap: 'wrap', gap: 10 }}>
-                            <span>导出格式</span>
-                            <div className="segmented">
-                              <button type="button" className={exportFormat === 'markdown' ? 'is-on' : ''} onClick={() => setExportFormat('markdown')}>
-                                Markdown
-                              </button>
-                              <button type="button" className={exportFormat === 'word' ? 'is-on' : ''} onClick={() => setExportFormat('word')}>
-                                Word (.docx)
-                              </button>
-                              <button type="button" className={exportFormat === 'html' ? 'is-on' : ''} onClick={() => setExportFormat('html')}>
-                                HTML
-                              </button>
-                              <button
-                                type="button"
-                                className={exportFormat === 'pdf' ? 'is-on' : ''}
-                                disabled={!currentPage}
-                                onClick={() => { setExportScope('page'); setExportFormat('pdf'); }}
-                              >
-                                打印 / PDF
-                              </button>
+                          <div className="settings-row-item settings-export-row">
+                            <div className="settings-row-info">
+                              <div className="settings-row-title">导出格式</div>
+                              <div className="settings-row-desc">
+                                {exportFormat === 'pdf'
+                                  ? '调起系统打印面板，另存为保留自由画布排版的 PDF'
+                                  : exportScope === 'page'
+                                    ? (exportFormat === 'markdown'
+                                      ? '纯文字为单个 .md；含图片或附件时自动打包为带 assets/ 的 .zip'
+                                      : exportFormat === 'word'
+                                        ? '按阅读顺序整理为标准 .docx，保留标题、表格与图片'
+                                        : '独立 .html 文件，100% 保留自由画布排版与内嵌图片')
+                                    : exportLayout === 'tree'
+                                      ? (exportFormat === 'markdown'
+                                        ? '按「笔记本/分节/页面.md」打包为 .zip，解压即可用 Obsidian / Typora 打开'
+                                        : exportFormat === 'word'
+                                          ? '每篇独立 .docx 并按分节归类打包为 .zip'
+                                          : '每篇独立 .html，并附带左侧目录导航与搜索的 index.html')
+                                      : '将所选范围内的页面按分节顺序合并为单个文档'}
+                              </div>
+                            </div>
+                            <div className="settings-row-control">
+                              <div className="segmented">
+                                <button type="button" className={exportFormat === 'markdown' ? 'is-on' : ''} onClick={() => setExportFormat('markdown')}>
+                                  Markdown
+                                </button>
+                                <button type="button" className={exportFormat === 'word' ? 'is-on' : ''} onClick={() => setExportFormat('word')}>
+                                  Word (.docx)
+                                </button>
+                                <button type="button" className={exportFormat === 'html' ? 'is-on' : ''} onClick={() => setExportFormat('html')}>
+                                  HTML
+                                </button>
+                                <button
+                                  type="button"
+                                  className={exportFormat === 'pdf' ? 'is-on' : ''}
+                                  disabled={!currentPage}
+                                  onClick={() => { setExportScope('page'); setExportFormat('pdf'); }}
+                                >
+                                  打印 / PDF
+                                </button>
+                              </div>
                             </div>
                           </div>
 
                           {exportScope !== 'page' && exportFormat !== 'pdf' && (
-                            <div className="setting-row" style={{ flexWrap: 'wrap', gap: 10 }}>
-                              <span>多页组织</span>
-                              <div className="segmented">
-                                <button type="button" className={exportLayout === 'tree' ? 'is-on' : ''} onClick={() => setExportLayout('tree')}>
-                                  按层级独立文件（推荐）
-                                </button>
-                                <button type="button" className={exportLayout === 'merged' ? 'is-on' : ''} onClick={() => setExportLayout('merged')}>
-                                  合并为单个文件
-                                </button>
+                            <div className="settings-row-item settings-export-row">
+                              <div className="settings-row-info">
+                                <div className="settings-row-title">多页组织方式</div>
+                                <div className="settings-row-desc">推荐按层级拆分为独立文件，便于迁移到其他笔记软件</div>
+                              </div>
+                              <div className="settings-row-control">
+                                <div className="segmented">
+                                  <button type="button" className={exportLayout === 'tree' ? 'is-on' : ''} onClick={() => setExportLayout('tree')}>
+                                    按层级独立文件
+                                  </button>
+                                  <button type="button" className={exportLayout === 'merged' ? 'is-on' : ''} onClick={() => setExportLayout('merged')}>
+                                    合并为单个文件
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           )}
-                        </div>
 
-                        <p className="setting-note" style={{ margin: 0 }}>
-                          {exportFormat === 'pdf'
-                            ? '调起系统打印面板，可直接另存为保留自由画布排版的 PDF。'
-                            : exportScope === 'page'
-                              ? (exportFormat === 'markdown'
-                                ? '纯文字导出为单个 .md 文件；包含图片或附件时自动打包为带 assets/ 的 .zip。'
-                                : exportFormat === 'word'
-                                  ? '按阅读顺序整理为标准 .docx Word 文档，保留标题、表格与图片。'
-                                  : '导出为独立 .html 文件，100% 保留自由画布排版与内嵌图片。')
-                              : exportLayout === 'tree'
-                                ? (exportFormat === 'markdown'
-                                  ? '按「笔记本/分节/页面.md」目录结构打包为 .zip，根目录去重存放 assets/，解压可直接用 Obsidian / Typora 打开。'
-                                  : exportFormat === 'word'
-                                    ? '每篇笔记生成独立 .docx 文件并按分节归类打包为 .zip，不再把整本混成一个超长文档。'
-                                    : '每篇笔记生成独立 .html，并自动附带带左侧目录导航与搜索的 index.html 离线知识库入口。')
-                                : '将所选范围内的全部页面按分节顺序合并输出为单个文档，适合制作汇报合集或长手册。'}
-                        </p>
-
-                        {exportFormat !== 'pdf' && (
-                          <details style={{ borderTop: '1px solid var(--stroke)', paddingTop: 10 }}>
-                            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                              高级导出选项
-                            </summary>
-                            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
-                              {exportScope !== 'page' && exportLayout === 'tree' && (
-                                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                                  <input type="checkbox" checked={exportNumberPrefix} onChange={(e) => setExportNumberPrefix(e.target.checked)} />
-                                  <span>目录与文件名保留序号前缀（如 01_、02_），防止资源管理器打乱顺序</span>
-                                </label>
-                              )}
-                              {exportFormat === 'markdown' && (
-                                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                                  <input type="checkbox" checked={exportFrontmatter} onChange={(e) => setExportFrontmatter(e.target.checked)} />
-                                  <span>在 Markdown 顶部写入 YAML Frontmatter 元数据（标题、分节、时间、标签）</span>
-                                </label>
-                              )}
-                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                                <input type="checkbox" checked={exportSkipLocked} onChange={(e) => setExportSkipLocked(e.target.checked)} />
-                                <span>遇到未解锁的加密页面时自动跳过，不再弹窗询问</span>
-                              </label>
+                          {exportFormat !== 'pdf' && (
+                            <div className="settings-export-advanced">
+                              <details>
+                                <summary>高级导出选项</summary>
+                                <div className="settings-export-checks">
+                                  {exportScope !== 'page' && exportLayout === 'tree' && (
+                                    <label>
+                                      <input type="checkbox" checked={exportNumberPrefix} onChange={(e) => setExportNumberPrefix(e.target.checked)} />
+                                      <span>目录与文件名保留序号前缀（如 01_、02_），防止资源管理器打乱顺序</span>
+                                    </label>
+                                  )}
+                                  {exportFormat === 'markdown' && (
+                                    <label>
+                                      <input type="checkbox" checked={exportFrontmatter} onChange={(e) => setExportFrontmatter(e.target.checked)} />
+                                      <span>在 Markdown 顶部写入 YAML Frontmatter 元数据（标题、分节、时间、标签）</span>
+                                    </label>
+                                  )}
+                                  <label>
+                                    <input type="checkbox" checked={exportSkipLocked} onChange={(e) => setExportSkipLocked(e.target.checked)} />
+                                    <span>遇到未解锁的加密页面时自动跳过，不再弹窗询问</span>
+                                  </label>
+                                </div>
+                              </details>
                             </div>
-                          </details>
-                        )}
+                          )}
 
-                        <div className="button-row">
-                          <button
-                            type="button"
-                            className="btn primary"
-                            disabled={exporting !== null || (exportScope === 'page' && !currentPage) || (exportScope === 'section' && sectionPageCount === 0) || (exportScope === 'notebook' && notebookPageCount === 0) || pageCount === 0}
-                            onClick={() => runExport('文档', async () => {
-                              try {
-                                await runScopedExport({
-                                  scope: exportScope,
-                                  format: exportFormat,
-                                  pageId: currentPage?.id,
-                                  sectionId: currentSection?.id,
-                                  notebookId: notebook?.id,
-                                  options: {
-                                    layout: exportLayout,
-                                    numberPrefix: exportNumberPrefix,
-                                    includeFrontmatter: exportFrontmatter,
-                                    skipLocked: exportSkipLocked,
-                                  },
-                                });
-                              } catch (error) {
-                                notify(`导出失败：${(error as Error).message}`);
-                              }
-                            })}
-                          >
-                            <FluentIcon icon={ArrowDownload24Regular} size={15} /> {exporting ? '正在导出…' : '开始导出'}
-                          </button>
+                          <div className="settings-export-footer">
+                            <button
+                              type="button"
+                              className="btn primary"
+                              disabled={exporting !== null || (exportScope === 'page' && !currentPage) || (exportScope === 'section' && sectionPageCount === 0) || (exportScope === 'notebook' && notebookPageCount === 0) || pageCount === 0}
+                              onClick={() => runExport('文档', async () => {
+                                try {
+                                  await runScopedExport({
+                                    scope: exportScope,
+                                    format: exportFormat,
+                                    pageId: currentPage?.id,
+                                    sectionId: currentSection?.id,
+                                    notebookId: notebook?.id,
+                                    options: {
+                                      layout: exportLayout,
+                                      numberPrefix: exportNumberPrefix,
+                                      includeFrontmatter: exportFrontmatter,
+                                      skipLocked: exportSkipLocked,
+                                    },
+                                  });
+                                } catch (error) {
+                                  notify(`导出失败：${(error as Error).message}`);
+                                }
+                              })}
+                            >
+                              <FluentIcon icon={ArrowDownload24Regular} size={15} /> {exporting ? '正在导出…' : '开始导出'}
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-
-                    <div className="settings-section-block">
-                      <div className="settings-section-header">
-                        <h3 className="settings-section-overline">导入与数据迁移</h3>
-                      </div>
-                      <div className="settings-card">
-                        <p className="setting-note" style={{ margin: 0 }}>
-                          支持单文件快捷建页（<code>.md / .docx / .html / .txt</code>），或通过「数据迁移中心」一键迁入 Obsidian 仓库、OneNote 云端 / 离线 <code>.one</code> 文件以及通用本地文档文件夹 / ZIP（兼容 Notion / Typora 导出包与星月笔记备份）。
-                        </p>
-                        <p className="setting-note" style={{ margin: 0 }}>
-                          OneNote 迁移说明：<strong>云端直导</strong>对富文本、表格与图文排版还原度更高，但<strong>不支持导入手写笔迹</strong>且大图分节易触发微软接口限流；<strong>离线 <code>.one</code> / <code>.onepkg</code></strong> 完全本地高速解析、无限流，且<strong>支持导入手写笔迹（转为高清矢量图）</strong>，可按笔记类型搭配使用。
-                        </p>
-                        <div className="button-row" style={{ flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            className="btn"
-                            disabled={importingBusy}
-                            onClick={async () => {
-                              const file = await pickFile('.md,.markdown,.txt,.html,.htm,.docx');
-                              if (!file) return;
-                              setImportingBusy(true);
-                              try {
-                                const res = await importSingleDocumentFile(file);
-                                notify(
-                                  res.mediaUsed > 0
-                                    ? `已导入「${res.title}」（含 ${res.mediaUsed} 张图片）`
-                                    : `已导入并创建页面「${res.title}」`,
-                                );
-                                toggleSettings(false);
-                              } catch (error) {
-                                notify(`导入失败：${(error as Error).message}`);
-                              } finally {
-                                setImportingBusy(false);
-                              }
-                            }}
-                          >
-                            <FluentIcon icon={DocumentText24Regular} size={15} /> 导入单个文档
-                          </button>
-                          <button type="button" className="btn primary" onClick={() => setMigrationModalTab('obsidian')}>
-                            <FluentIcon icon={FolderOpen24Regular} size={15} /> Obsidian 仓库导入
-                          </button>
-                          <button type="button" className="btn" onClick={() => setMigrationModalTab('onenote-cloud')}>
-                            <FluentIcon icon={Cloud24Regular} size={15} /> OneNote 云端直导
-                          </button>
-                          <button type="button" className="btn" onClick={() => setMigrationModalTab('onenote-offline')}>
-                            <FluentIcon icon={DocumentText24Regular} size={15} /> OneNote 离线 .one
-                          </button>
-                          <button type="button" className="btn" onClick={() => setMigrationModalTab('generic')}>
-                            <FluentIcon icon={ArrowUpload24Regular} size={15} /> 通用文件夹 / ZIP 导入
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+                    ) : (
+                      <MigrationCenterModal
+                        embedded
+                        initialTab="onenote-cloud"
+                        onClose={() => toggleSettings(false)}
+                      />
+                    )}
                   </>
                 )}
 
@@ -1869,12 +1853,6 @@ export function SettingsDialog() {
           </div>
         </main>
       </div>
-      {migrationModalTab && (
-        <MigrationCenterModal
-          initialTab={migrationModalTab}
-          onClose={() => setMigrationModalTab(null)}
-        />
-      )}
     </div>
   );
 }

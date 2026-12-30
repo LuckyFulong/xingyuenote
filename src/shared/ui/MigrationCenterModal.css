@@ -1,4 +1,53 @@
-/* Full-page Data Migration Center (embedded full workspace view, no floating modal backdrop) */
+/* Embedded inline mode inside Settings -> 导入与导出 (zero second page jump) */
+.migration-embedded {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--stroke);
+  background: var(--paper);
+  overflow: hidden;
+}
+
+.migration-tabs.is-embedded {
+  padding: 10px 18px 0;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--stroke);
+}
+
+.migration-tabs.is-embedded .migration-tabs-inner {
+  width: 100%;
+  margin: 0;
+}
+
+.migration-body.is-embedded {
+  overflow: visible;
+  padding: 20px 22px 22px;
+}
+
+.migration-body.is-embedded .migration-body-inner {
+  width: 100%;
+  margin: 0;
+  gap: 16px;
+}
+
+.migration-body.is-embedded .migration-card {
+  background: var(--bg-app);
+  padding: 16px 18px;
+  gap: 13px;
+}
+
+.migration-foot.is-embedded {
+  padding: 14px 22px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--stroke);
+}
+
+.migration-foot.is-embedded .migration-foot-inner {
+  width: 100%;
+  margin: 0;
+}
+
+/* Full-page Data Migration Center (when opened directly from Ribbon Insert tab) */
 .migration-page {
   position: fixed;
   inset: 0;

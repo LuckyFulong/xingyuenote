@@ -16,6 +16,7 @@ import {
   isAssetEncrypted,
 } from './security';
 import type { Asset, Block, EncryptedAssetEnvelope, ImageData } from './types';
+import { isTauriRuntime, tauriInvoke } from './platform';
 import { uid } from './utils';
 import {
   clearPersistentPreviewCache,
@@ -435,12 +436,47 @@ async function rasterizeImageToPng(blob: Blob): Promise<{ blob: Blob; width: num
   }
 }
 
+async function blobToBase64Raw(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToPngBlob(b64: string): Blob {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: 'image/png' });
+}
+
+async function tryConvertLegacyImageToPng(blob: Blob, name: string): Promise<Blob | null> {
+  if (!isTauriRuntime() || blob.size === 0 || blob.size > 50 * 1024 * 1024) return null;
+  try {
+    const extOrMime = blob.type || name.split('.').pop() || '';
+    const dataBase64 = await blobToBase64Raw(blob);
+    const pngBase64 = await tauriInvoke<string | null>('convert_legacy_image_to_png_cmd', {
+      dataBase64,
+      nameHint: extOrMime,
+    });
+    if (!pngBase64) return null;
+    return base64ToPngBlob(pngBase64);
+  } catch {
+    return null;
+  }
+}
+
 export async function createAsset(
   blob: Blob,
   name = blob instanceof File ? blob.name : 'asset',
   options?: { targetPageId?: string },
 ): Promise<Asset> {
-  const safeName = name || 'asset';
+  let safeName = name || 'asset';
   const isSvg = /svg/i.test(blob.type) || safeName.toLowerCase().endsWith('.svg');
   let storedBlob = blob;
   let width: number;
@@ -451,10 +487,21 @@ export async function createAsset(
     width = rasterized.width;
     height = rasterized.height;
   } else {
-    const loaded = await loadImageElement(blob);
-    width = loaded.width;
-    height = loaded.height;
-    loaded.revoke();
+    try {
+      const loaded = await loadImageElement(blob);
+      width = loaded.width;
+      height = loaded.height;
+      loaded.revoke();
+    } catch (firstErr) {
+      const converted = await tryConvertLegacyImageToPng(blob, safeName);
+      if (!converted) throw firstErr;
+      storedBlob = converted;
+      safeName = safeName.replace(/\.(?:emf|wmf|tiff?)$/i, '.png');
+      const loaded = await loadImageElement(storedBlob);
+      width = loaded.width;
+      height = loaded.height;
+      loaded.revoke();
+    }
   }
   const resolvedMime = storedBlob.type || 'image/png';
   const plainSize = storedBlob.size;

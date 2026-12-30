@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import {
   ArrowLeft24Regular,
   ArrowRight24Regular,
-  Desktop24Regular,
+  DarkTheme24Regular,
   Dismiss24Regular,
   FullScreenMaximize24Regular,
   FullScreenMinimize24Regular,
@@ -231,7 +231,7 @@ export function TitleBar({
     useStore.getState().notify(`主题已切换为「${THEME_LABELS[next]}」`);
   };
   const nextTheme = THEME_CYCLE[(THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length];
-  const themeIcon = theme === 'system' ? Desktop24Regular : theme === 'dark' ? WeatherMoon24Regular : WeatherSunny24Regular;
+  const themeIcon = theme === 'system' ? DarkTheme24Regular : theme === 'dark' ? WeatherMoon24Regular : WeatherSunny24Regular;
   const themeTitle = `当前主题：${THEME_LABELS[theme]}（点击切换到${THEME_LABELS[nextTheme]}）`;
 
   const toggleMaximize = () => {

@@ -24,6 +24,7 @@ mod pdf_render;
 mod secure_store;
 mod sqlite_store;
 mod vault;
+mod win_image_convert;
 use clipper_server::{
     read_extension_manifest_version, start_clipper_server_thread, sync_extension_directory,
     BundledExtensionInfo, ClipperBridgeState, ClipperCatalogSnapshot, ClipperServerStatus,
@@ -1266,14 +1267,31 @@ async fn fetch_remote_image(
             return Err("远程图片体积过大".to_string());
         }
     }
-    let bytes = res.bytes().await.map_err(|e| format!("读取远程图片数据失败: {e}"))?;
-    if bytes.is_empty() || bytes.len() > MAX_REMOTE_IMAGE_BYTES {
+    let raw_bytes = res.bytes().await.map_err(|e| format!("读取远程图片数据失败: {e}"))?;
+    if raw_bytes.is_empty() || raw_bytes.len() > MAX_REMOTE_IMAGE_BYTES {
         return Err("远程图片数据无效或超出限制".to_string());
     }
-    let detected = detect_image_mime(&bytes, None);
-    let mime = match content_type.as_deref() {
-        Some(ct) if ct.starts_with("image/") => ct.to_string(),
-        _ => detected.ok_or_else(|| "远程响应不是有效图片".to_string())?.to_string(),
+    let (bytes, mime) = if win_image_convert::needs_legacy_image_conversion(
+        content_type.as_deref().unwrap_or(""),
+        &raw_bytes,
+    ) {
+        if let Some(png) = win_image_convert::convert_legacy_image_to_png(&raw_bytes) {
+            (png, "image/png".to_string())
+        } else {
+            let detected = detect_image_mime(&raw_bytes, None);
+            let m = match content_type.as_deref() {
+                Some(ct) if ct.starts_with("image/") => ct.to_string(),
+                _ => detected.ok_or_else(|| "远程响应不是有效图片".to_string())?.to_string(),
+            };
+            (raw_bytes.to_vec(), m)
+        }
+    } else {
+        let detected = detect_image_mime(&raw_bytes, None);
+        let m = match content_type.as_deref() {
+            Some(ct) if ct.starts_with("image/") => ct.to_string(),
+            _ => detected.ok_or_else(|| "远程响应不是有效图片".to_string())?.to_string(),
+        };
+        (raw_bytes.to_vec(), m)
     };
     Ok(NativeImagePayload {
         mime,
@@ -2357,6 +2375,7 @@ pub fn run() {
             import_fs::import_stage_local_file_to_vault,
             import_fs::fetch_remote_binary,
             import_fs::fetch_remote_binary_to_vault,
+            win_image_convert::convert_legacy_image_to_png_cmd,
             onenote_offline::onenote_parse_offline_source,
             onenote_offline::onenote_scan_offline_source,
             onenote_offline::onenote_parse_offline_section,

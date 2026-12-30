@@ -1455,10 +1455,27 @@ fn push_image(
         (b, primary_ext)
     };
 
-    let raw_name = img
-        .image_filename()
-        .map(|s| sanitize_name(s, "image"))
-        .unwrap_or_else(|| format!("onenote-image-{}.{ext}", *img_counter + 1));
+    let (bytes, ext) = if crate::win_image_convert::needs_legacy_image_conversion(&ext, &bytes) {
+        if let Some(png_bytes) = crate::win_image_convert::convert_legacy_image_to_png(&bytes) {
+            (png_bytes, "png".to_string())
+        } else {
+            (bytes, ext)
+        }
+    } else {
+        (bytes, ext)
+    };
+
+    let raw_name = {
+        let base = img
+            .image_filename()
+            .map(|s| sanitize_name(s, "image"))
+            .unwrap_or_else(|| format!("onenote-image-{}.{ext}", *img_counter + 1));
+        if ext == "png" {
+            crate::win_image_convert::rename_legacy_image_filename_to_png(&base)
+        } else {
+            base
+        }
+    };
     let mime = guess_image_mime(&ext).to_string();
     let width = img
         .picture_width()

@@ -13,6 +13,7 @@ import {
 } from '@fluentui/react-icons';
 import {
   executeImportPlan,
+  importSingleDocumentFile,
   pickNativeImportFolder,
   scanImportFolderFiles,
   scanImportZipFile,
@@ -62,10 +63,15 @@ export type MigrationTab = 'obsidian' | 'onenote-cloud' | 'onenote-offline' | 'g
 
 interface MigrationCenterModalProps {
   initialTab?: MigrationTab;
+  embedded?: boolean;
   onClose: () => void;
 }
 
-export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: MigrationCenterModalProps) {
+export function MigrationCenterModal({
+  initialTab = 'onenote-cloud',
+  embedded = false,
+  onClose,
+}: MigrationCenterModalProps) {
   const notify = useStore((s) => s.notify);
   const demoMode = useStore((s) => s.demoMode);
   const replacing = useStore((s) => s.replacing);
@@ -136,6 +142,7 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
   const isSignedIn = Boolean(auth.accessToken || auth.refreshToken);
 
   useEffect(() => {
+    if (embedded) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !busy) {
         e.preventDefault();
@@ -145,7 +152,7 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
+  }, [busy, embedded, onClose]);
 
   useEffect(() => {
     return () => {
@@ -596,88 +603,115 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
 
   const pct = progress ? Math.min(100, Math.round((progress.current / Math.max(1, progress.total)) * 100)) : 0;
 
+  const handlePickSingleDocument = async () => {
+    if (!ensureWritableWorkspace()) return;
+    const file = await pickFile('.md,.markdown,.txt,.html,.htm,.docx');
+    if (!file) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await importSingleDocumentFile(file);
+      notify(
+        res.mediaUsed > 0
+          ? `已导入「${res.title}」（含 ${res.mediaUsed} 张图片）`
+          : `已导入并创建页面「${res.title}」`,
+      );
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSafeClose = () => {
     if (busy) return;
     catalogAbortRef.current?.abort();
     onClose();
   };
 
-  return createPortal(
+  const tabsMarkup = (
+    <div className={`migration-tabs${embedded ? ' is-embedded' : ''}`} role="tablist" aria-label="迁移来源">
+      <div className="migration-tabs-inner">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'onenote-cloud'}
+          className={`migration-tab ${tab === 'onenote-cloud' ? 'is-active' : ''}`}
+          disabled={busy}
+          onClick={() => { setTab('onenote-cloud'); setError(null); }}
+        >
+          <FluentIcon icon={Cloud24Regular} size={15} />
+          <span>OneNote 云端</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'onenote-offline'}
+          className={`migration-tab ${tab === 'onenote-offline' ? 'is-active' : ''}`}
+          disabled={busy}
+          onClick={() => { setTab('onenote-offline'); setError(null); }}
+        >
+          <FluentIcon icon={DocumentText24Regular} size={15} />
+          <span>OneNote 离线 .one</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'obsidian'}
+          className={`migration-tab ${tab === 'obsidian' ? 'is-active' : ''}`}
+          disabled={busy}
+          onClick={() => { setTab('obsidian'); setError(null); }}
+        >
+          <FluentIcon icon={FolderOpen24Regular} size={15} />
+          <span>Obsidian 仓库</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'generic'}
+          className={`migration-tab ${tab === 'generic' ? 'is-active' : ''}`}
+          disabled={busy}
+          onClick={() => { setTab('generic'); setError(null); }}
+        >
+          <FluentIcon icon={ArrowUpload24Regular} size={15} />
+          <span>文档 / 文件夹 / ZIP</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  const migrationContent = (
     <div
-      className={`migration-page${nativeDesktop ? ' is-desktop' : ''}`}
+      className={embedded ? 'migration-embedded' : `migration-page${nativeDesktop ? ' is-desktop' : ''}`}
       role="region"
       aria-label="数据迁移中心"
-      onPointerDown={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={embedded ? undefined : (e) => e.stopPropagation()}
+      onMouseDown={embedded ? undefined : (e) => e.stopPropagation()}
     >
-      <header className="migration-page-topbar">
-        <div className="migration-page-topbar-left">
-          <button
-            type="button"
-            className="migration-back-btn"
-            disabled={busy}
-            onClick={handleSafeClose}
-          >
-            <FluentIcon icon={ArrowLeft24Regular} size={15} />
-            返回
-          </button>
-          <h2 className="migration-page-title">数据迁移中心</h2>
-        </div>
-        <div className="migration-page-topbar-right">
-          <span className="migration-esc-hint">{busy ? '正在导入，可点击下方「停止导入」' : 'Esc 返回'}</span>
-        </div>
-      </header>
+      {!embedded && (
+        <header className="migration-page-topbar">
+          <div className="migration-page-topbar-left">
+            <button
+              type="button"
+              className="migration-back-btn"
+              disabled={busy}
+              onClick={handleSafeClose}
+            >
+              <FluentIcon icon={ArrowLeft24Regular} size={15} />
+              返回
+            </button>
+            <h2 className="migration-page-title">数据迁移中心</h2>
+          </div>
+          <div className="migration-page-topbar-right">
+            <span className="migration-esc-hint">{busy ? '正在导入，可点击下方「停止导入」' : 'Esc 返回'}</span>
+          </div>
+        </header>
+      )}
 
-      <div className="migration-tabs" role="tablist" aria-label="迁移来源">
-        <div className="migration-tabs-inner">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'obsidian'}
-            className={`migration-tab ${tab === 'obsidian' ? 'is-active' : ''}`}
-            disabled={busy}
-            onClick={() => { setTab('obsidian'); setError(null); }}
-          >
-            <FluentIcon icon={FolderOpen24Regular} size={15} />
-            <span>Obsidian 仓库</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'onenote-cloud'}
-            className={`migration-tab ${tab === 'onenote-cloud' ? 'is-active' : ''}`}
-            disabled={busy}
-            onClick={() => { setTab('onenote-cloud'); setError(null); }}
-          >
-            <FluentIcon icon={Cloud24Regular} size={15} />
-            <span>OneNote 云端账号</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'onenote-offline'}
-            className={`migration-tab ${tab === 'onenote-offline' ? 'is-active' : ''}`}
-            disabled={busy}
-            onClick={() => { setTab('onenote-offline'); setError(null); }}
-          >
-            <FluentIcon icon={DocumentText24Regular} size={15} />
-            <span>OneNote 离线文件</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'generic'}
-            className={`migration-tab ${tab === 'generic' ? 'is-active' : ''}`}
-            disabled={busy}
-            onClick={() => { setTab('generic'); setError(null); }}
-          >
-            <FluentIcon icon={ArrowUpload24Regular} size={15} />
-            <span>通用文件夹 / ZIP</span>
-          </button>
-        </div>
-      </div>
+      {tabsMarkup}
 
-      <div className="migration-body">
+      <div className={`migration-body${embedded ? ' is-embedded' : ''}`}>
         <div className="migration-body-inner">
           <input
             ref={genericFolderRef}
@@ -1353,7 +1387,10 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
                   </div>
                 </div>
                 <div className="migration-actions" style={{ flexWrap: 'wrap' }}>
-                  <button type="button" className="btn primary" disabled={busy} onClick={() => { void handlePickGenericFolder(); }}>
+                  <button type="button" className="btn" disabled={busy} onClick={() => { void handlePickSingleDocument(); }}>
+                    <FluentIcon icon={DocumentText24Regular} size={14} /> 导入单个文档
+                  </button>
+                  <button type="button" className="btn" disabled={busy} onClick={() => { void handlePickGenericFolder(); }}>
                     <FluentIcon icon={FolderOpen24Regular} size={14} /> 选择本地文件夹
                   </button>
                   <button type="button" className="btn" disabled={busy} onClick={() => { void handlePickGenericZip(); }}>
@@ -1430,15 +1467,17 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
         </div>
       </div>
 
-      <footer className="migration-foot">
+      <footer className={`migration-foot${embedded ? ' is-embedded' : ''}`}>
         <div className="migration-foot-inner">
           <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
             所有导入仅在本地执行，绝不修改源文件夹或云端原笔记。
           </span>
           <div className="migration-actions">
-            <button type="button" className="btn" disabled={busy} onClick={handleSafeClose}>
-              {obsidianReport || cloudReport || offlineReport || genericReport ? '完成返回' : '返回'}
-            </button>
+            {!embedded && (
+              <button type="button" className="btn" disabled={busy} onClick={handleSafeClose}>
+                {obsidianReport || cloudReport || offlineReport || genericReport ? '完成返回' : '返回'}
+              </button>
+            )}
             {busy && importAbortRef.current && (
               <button type="button" className="btn" onClick={handleCancelCloudImport}>
                 停止导入
@@ -1472,7 +1511,8 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
           </div>
         </div>
       </footer>
-    </div>,
-    document.body,
+    </div>
   );
+
+  return embedded ? migrationContent : createPortal(migrationContent, document.body);
 }

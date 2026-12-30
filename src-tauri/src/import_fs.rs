@@ -1072,11 +1072,30 @@ async fn fetch_remote_binary_internal(
             return Err(format!("远程资源体积超过 {} MiB 限制", max_bytes / (1024 * 1024)));
         }
     }
-    let bytes = res.bytes().await.map_err(|e| format!("读取远程资源失败：{e}"))?;
-    if bytes.len() > max_bytes {
+    let raw_bytes = res.bytes().await.map_err(|e| format!("读取远程资源失败：{e}"))?;
+    if raw_bytes.len() > max_bytes {
         return Err(format!("远程资源体积超过 {} MiB 限制", max_bytes / (1024 * 1024)));
     }
-    Ok((true, status, mime, retry_after, None, bytes.to_vec()))
+    let mut final_mime = mime;
+    let final_bytes = if crate::win_image_convert::needs_legacy_image_conversion(&final_mime, &raw_bytes) {
+        let raw_vec = raw_bytes.to_vec();
+        match tauri::async_runtime::spawn_blocking(move || {
+            crate::win_image_convert::convert_legacy_image_to_png(&raw_vec)
+        })
+        .await
+        .ok()
+        .flatten()
+        {
+            Some(png_bytes) => {
+                final_mime = "image/png".to_string();
+                png_bytes
+            }
+            None => raw_bytes.to_vec(),
+        }
+    } else {
+        raw_bytes.to_vec()
+    };
+    Ok((true, status, final_mime, retry_after, None, final_bytes))
 }
 
 /// Fetch binary resources (e.g., OneNote Graph images/attachments) with custom headers such as Bearer token.
@@ -1142,7 +1161,14 @@ pub async fn fetch_remote_binary_to_vault(
         });
     }
     let dims = crate::vault::parse_image_dimensions(&bytes);
-    let ext_to_use = infer_ext_from_mime_or_hint(&mime, ext_hint.as_deref());
+    let effective_hint = ext_hint.as_deref().filter(|h| {
+        !(mime.eq_ignore_ascii_case("image/png")
+            && matches!(
+                h.trim().trim_start_matches('.').to_ascii_lowercase().as_str(),
+                "emf" | "wmf" | "tiff" | "tif"
+            ))
+    });
+    let ext_to_use = infer_ext_from_mime_or_hint(&mime, effective_hint);
     let (sha256, safe_ext, size, _dedup) = tauri::async_runtime::spawn_blocking(move || {
         crate::vault::commit_bytes_directly_to_vault(&app, &bytes, &ext_to_use)
     })

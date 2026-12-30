@@ -8,9 +8,9 @@ import {
   ChevronLeft24Regular,
   ChevronRight24Regular,
   Cloud24Regular,
+  DarkTheme24Filled,
+  DarkTheme24Regular,
   Delete24Regular,
-  Desktop24Filled,
-  Desktop24Regular,
   DocumentAdd24Regular,
   HardDrive24Regular,
   WeatherMoon24Filled,
@@ -60,7 +60,7 @@ const CloudSyncSection = lazy(() => import('../features/settings/CloudSyncSectio
 const THEMES = [
   { value: 'light', label: '浅色', Icon: WeatherSunny24Regular, FilledIcon: WeatherSunny24Filled },
   { value: 'dark', label: '深色', Icon: WeatherMoon24Regular, FilledIcon: WeatherMoon24Filled },
-  { value: 'system', label: '跟随系统', Icon: Desktop24Regular, FilledIcon: Desktop24Filled },
+  { value: 'system', label: '跟随系统', Icon: DarkTheme24Regular, FilledIcon: DarkTheme24Filled },
 ] as const;
 
 const ACCENTS = [

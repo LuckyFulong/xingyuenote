@@ -135,6 +135,7 @@ pub fn build_no_proxy_string(bypass: &str) -> String {
 
     push_entry("localhost");
     push_entry("127.0.0.1");
+    push_entry("127.0.0.0/8");
     push_entry("::1");
 
     for raw in bypass.split([';', ',']) {
@@ -145,10 +146,22 @@ pub fn build_no_proxy_string(bypass: &str) -> String {
         if token.eq_ignore_ascii_case("<local>") {
             continue;
         }
-        // Normalize Windows wildcard prefixes like `*.local` -> `.local`
-        if let Some(rest) = token.strip_prefix("*.") {
+        // Translate common Windows ProxyOverride IP wildcards into CIDR blocks that reqwest::NoProxy understands
+        let lower = token.to_ascii_lowercase();
+        if lower == "127.*" || lower == "127.0.*" || lower == "127.0.0.*" {
+            push_entry("127.0.0.0/8");
+        } else if lower == "10.*" {
+            push_entry("10.0.0.0/8");
+        } else if lower == "192.168.*" {
+            push_entry("192.168.0.0/16");
+        } else if lower == "172.16.*" {
+            push_entry("172.16.0.0/12");
+        } else if lower == "169.254.*" {
+            push_entry("169.254.0.0/16");
+        } else if let Some(rest) = token.strip_prefix("*.") {
+            // Normalize Windows wildcard prefixes like `*.local` -> `.local`
             push_entry(&format!(".{rest}"));
-        } else {
+        } else if !token.contains('*') {
             push_entry(token);
         }
     }
@@ -395,11 +408,16 @@ mod tests {
 
     #[test]
     fn converts_windows_proxy_override_to_no_proxy() {
-        let np = build_no_proxy_string("localhost;127.*;*.local;<local>");
+        let np = build_no_proxy_string("localhost;127.*;10.*;192.168.*;172.16.*;*.local;<local>");
         assert!(np.contains("localhost"));
         assert!(np.contains("127.0.0.1"));
+        assert!(np.contains("127.0.0.0/8"));
+        assert!(np.contains("10.0.0.0/8"));
+        assert!(np.contains("192.168.0.0/16"));
+        assert!(np.contains("172.16.0.0/12"));
         assert!(np.contains("::1"));
         assert!(np.contains(".local"));
         assert!(!np.contains("<local>"));
+        assert!(!np.contains("192.168.*"));
     }
 }

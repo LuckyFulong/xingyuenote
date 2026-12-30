@@ -639,6 +639,71 @@
   transition: width 160ms ease;
 }
 
+/* Transfer (Import / Export) spacious layout */
+.settings-transfer-header {
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.settings-transfer-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  height: 32px;
+  font-size: 13px;
+}
+
+.settings-export-card .settings-export-row {
+  padding: 18px 22px;
+  gap: 18px;
+}
+
+.settings-export-row .settings-row-control {
+  flex-shrink: 0;
+}
+
+.settings-export-advanced {
+  padding: 14px 22px;
+  border-top: 1px solid var(--stroke);
+}
+
+.settings-export-advanced summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.settings-export-checks {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.settings-export-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.settings-export-footer {
+  padding: 16px 22px;
+  border-top: 1px solid var(--stroke);
+  background: var(--bg-panel);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
 /* Responsive */
 @media (max-width: 820px) {
   .settings-page-topbar {

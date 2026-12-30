@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "星月网页剪辑 (XingYue Web Clipper)",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "像 OneNote 一样剪辑各类网页正文、划词选区、DOM 模块、区域截图、分页高清整页截图或书签到星月笔记",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzg9BHmfk/Ms37hjarNL74kwyYIB7agDJgVYGF8zMxelFERPYHN+roDiDGM0AVqMQRPXp/IZpl03hLmKSQq8X+Q/cfbzA63/047hi+i2dotcxzZwK/3LJcPtOfofodViaFDnbx216Y8AXX6InEi45OktP5w0/lG39QjnICI4Su9yTbTWvbw+8lp8UdZud1G7wfzh3rdvieEkRQgRgd6e5FI2va6Zj+PV3dXoEzhHGqXOmYPL1D8s/LOpmqXqkx5BJm/g8rOrqMvrjH6yKfNAEcYCA3+bqjZZV7bibGm4EI0kv4VbR5N+T+SabjlRffWA0qQV9il2fcy5sCpa+tNicDwIDAQAB",
   "icons": {
