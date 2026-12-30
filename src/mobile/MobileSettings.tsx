@@ -21,7 +21,12 @@ import {
 } from '@fluentui/react-icons';
 import { FluentIcon } from '../shared/ui/FluentIcon';
 import { version as appVersion } from '../../package.json';
-import { checkForAppUpdate, openUpdateModal } from '../appUpdater';
+import {
+  checkForAppUpdate,
+  DOMESTIC_DOWNLOAD_PASSCODE,
+  openDomesticDownloadPage,
+  openUpdateModal,
+} from '../appUpdater';
 import { AppSelect } from '../shared/ui/AppSelect';
 import { confirmDialog } from '../shared/ui/ConfirmDialog';
 import { ErrorBoundary } from '../shared/ui/ErrorBoundary';
@@ -611,6 +616,20 @@ function MobileSettingsScreen({ onClose }: Pick<MobileSettingsProps, 'onClose'>)
                 }
                 openUpdateModal(info);
               })}
+            />
+            <ActionRow
+              icon={ArrowDownload24Regular}
+              label="国内网盘下载"
+              note={`蓝奏云免登录直下 · 提取码 ${DOMESTIC_DOWNLOAD_PASSCODE}（点击自动复制并打开）`}
+              onClick={() => {
+                void openDomesticDownloadPage().then((copied) => {
+                  notify(
+                    copied
+                      ? `已打开国内网盘，提取码 ${DOMESTIC_DOWNLOAD_PASSCODE} 已复制到剪贴板`
+                      : `已打开国内网盘（提取码：${DOMESTIC_DOWNLOAD_PASSCODE}）`,
+                  );
+                });
+              }}
             />
           </SettingsSection>
         </div>

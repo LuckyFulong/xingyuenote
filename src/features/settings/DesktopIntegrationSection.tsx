@@ -5,7 +5,12 @@ import {
   FolderOpen24Regular,
   Globe24Regular,
 } from '@fluentui/react-icons';
-import { checkForAppUpdate, openUpdateModal } from '../../appUpdater';
+import {
+  checkForAppUpdate,
+  DOMESTIC_DOWNLOAD_PASSCODE,
+  openDomesticDownloadPage,
+  openUpdateModal,
+} from '../../appUpdater';
 import { tauriInvoke } from '../../platform';
 import { FluentIcon } from '../../shared/ui/FluentIcon';
 import { useStore } from '../../store';
@@ -163,10 +168,19 @@ export function DesktopIntegrationSection() {
       openUpdateModal(result);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      setUpdateStatus(`检查更新失败：${message}`);
+      setUpdateStatus(`检查更新失败：${message}。如国内网络无法直连 GitHub，请点击「国内网盘下载」（提取码 ${DOMESTIC_DOWNLOAD_PASSCODE}）手动获取最新版。`);
     } finally {
       setUpdateBusy(false);
     }
+  };
+
+  const handleOpenDomesticDownload = async () => {
+    const copied = await openDomesticDownloadPage();
+    notify(
+      copied
+        ? `已打开国内网盘下载页，提取码 ${DOMESTIC_DOWNLOAD_PASSCODE} 已自动复制到剪贴板`
+        : `已打开国内网盘下载页（提取码：${DOMESTIC_DOWNLOAD_PASSCODE}）`,
+    );
   };
 
   const clipperSummary = !clipperStatus
@@ -263,7 +277,13 @@ export function DesktopIntegrationSection() {
           <button className="btn" disabled={updateBusy} onClick={() => { void checkUpdates(); }}>
             <FluentIcon icon={ArrowSync24Regular} size={15} /> 检查更新
           </button>
+          <button className="btn" onClick={() => { void handleOpenDomesticDownload(); }}>
+            <FluentIcon icon={Globe24Regular} size={15} /> 国内网盘下载（码：{DOMESTIC_DOWNLOAD_PASSCODE}）
+          </button>
         </div>
+        <p className="setting-note">
+          国内网络无法访问 GitHub 时，可点击「国内网盘下载」打开蓝奏云官方文件夹手动下载新版覆盖安装（提取码 <code>{DOMESTIC_DOWNLOAD_PASSCODE}</code>，点击自动复制），覆盖安装不会丢失本地笔记。
+        </p>
         {updateStatus && <p className="setting-note" role="status">{updateStatus}</p>}
       </section>
     </>

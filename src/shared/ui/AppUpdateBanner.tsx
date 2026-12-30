@@ -3,8 +3,10 @@ import {
   cancelAndroidApkDownload,
   closeUpdateModal,
   dismissUpdateBanner,
+  DOMESTIC_DOWNLOAD_PASSCODE,
   getAppUpdateState,
   ignoreCurrentUpdateVersion,
+  openDomesticDownloadPage,
   openUpdateFallbackInBrowser,
   openUpdateModal,
   resumeAndroidApkInstall,
@@ -12,6 +14,7 @@ import {
   startActiveUpdateInstall,
   subscribeAppUpdate,
 } from '../../appUpdater';
+import { useStore } from '../../store';
 import './AppUpdateBanner.css';
 
 function formatBytes(bytes: number): string {
@@ -161,9 +164,25 @@ export function AppUpdateBanner() {
                     type="button"
                     className="btn"
                     disabled={state.busy}
+                    onClick={() => {
+                      void openDomesticDownloadPage().then((copied) => {
+                        useStore.getState().notify(
+                          copied
+                            ? `已打开国内网盘，提取码 ${DOMESTIC_DOWNLOAD_PASSCODE} 已自动复制`
+                            : `已打开国内网盘（提取码：${DOMESTIC_DOWNLOAD_PASSCODE}）`,
+                        );
+                      });
+                    }}
+                  >
+                    国内网盘下载（码：{DOMESTIC_DOWNLOAD_PASSCODE}）
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={state.busy}
                     onClick={() => { void openUpdateFallbackInBrowser(); }}
                   >
-                    浏览器下载
+                    GitHub 下载
                   </button>
                   <button
                     type="button"

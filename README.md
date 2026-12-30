@@ -82,8 +82,9 @@
 ## 安装使用
 
 前往 GitHub **[Releases](https://github.com/LuckyFulong/xingyuenote/releases)** 页面下载对应平台安装包：
-- **Windows 桌面端**：下载安装 `.exe` / `.msi`（已内置网页剪藏浏览器插件，支持应用内自动更新）；
-- **Android 手机端**：下载安装 `.apk`（支持应用内检查更新与保留数据覆盖升级）。
+- **Windows 桌面端**：下载安装 `XingYueNote_*_x64-setup.exe`（已内置网页剪藏浏览器插件，支持应用内自动更新）；
+- **Android 手机端**：下载安装 `xingyuenote-android-*.apk`（支持应用内检查更新与保留数据覆盖升级）；
+- **国内网盘分流（免登录直下）**：[蓝奏云官方下载文件夹](https://wwbkm.lanzoue.com/b01jtst5ra)（提取码：`d5yr`）。
 
 ## 目录结构
 

@@ -9,6 +9,8 @@ export const GITHUB_OWNER = 'LuckyFulong';
 export const GITHUB_REPO = 'xingyuenote';
 export const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
 export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=15`;
+export const DOMESTIC_DOWNLOAD_URL = 'https://wwbkm.lanzoue.com/b01jtst5ra';
+export const DOMESTIC_DOWNLOAD_PASSCODE = 'd5yr';
 
 const AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const LAST_CHECK_KEY = 'mynote.updater.lastAutoCheckAt';
@@ -503,4 +505,23 @@ export async function openUpdateFallbackInBrowser(): Promise<void> {
   const info = uiState.update;
   const target = info?.apkUrl || info?.releaseUrl || GITHUB_RELEASES_PAGE;
   await openExternalUrl(target);
+}
+
+/**
+ * Copy the Lanzouyun folder passcode (best-effort) and open the fixed domestic
+ * download folder in the system browser so users in mainland China can grab
+ * the latest installer without needing GitHub access.
+ */
+export async function openDomesticDownloadPage(): Promise<boolean> {
+  let copied = false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(DOMESTIC_DOWNLOAD_PASSCODE);
+      copied = true;
+    }
+  } catch {
+    /* ignore clipboard permission issues */
+  }
+  await openExternalUrl(DOMESTIC_DOWNLOAD_URL);
+  return copied;
 }
