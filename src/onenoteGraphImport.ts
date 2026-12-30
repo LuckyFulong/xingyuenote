@@ -31,8 +31,12 @@ import {
 } from './oauthPkce.ts';
 import {
   buildOneNoteResourceDownloadCandidates,
+  computeOneNoteRetryDelayMs,
+  formatOneNoteGraphError,
+  isFailedOneNotePlaceholderBlocks,
   isOneNotePasswordProtectedError,
   isRetryableOneNoteHttpStatus,
+  ONENOTE_FAILED_PAGE_PLACEHOLDER_HTML,
   parseOneNoteGraphHtml,
 } from './onenoteHtmlParser.ts';
 import { isTauriRuntime, tauriInvoke } from './platform.ts';
@@ -57,6 +61,70 @@ const ONENOTE_REMEMBER_FALLBACK_KEY = 'mynote.onenote.rememberedSession.v1';
 const ONENOTE_IMPORTED_IDS_KEY = 'mynote.onenote.importedIds.v1';
 const ONENOTE_CLIENT_KEY = 'mynote.onenote.clientId.v1';
 const ONENOTE_REDIRECT_KEY = 'mynote.onenote.redirectUri.v1';
+const ONENOTE_CATALOG_CACHE_KEY = 'mynote.onenote.catalogCache.v1';
+
+interface CachedOneNoteCatalog {
+  accountKey: string;
+  notebooks: OneNoteCloudNotebook[];
+  fetchedAt: number;
+}
+
+let cachedCatalogMem: CachedOneNoteCatalog | null = null;
+
+function getCurrentCatalogAccountKey(): string {
+  const st = getOneNoteAuthState();
+  return (st.accountEmail || st.clientId || 'default').trim().toLowerCase();
+}
+
+export function clearOneNoteCatalogCache(): void {
+  cachedCatalogMem = null;
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(ONENOTE_CATALOG_CACHE_KEY);
+  } catch { /* ignore */ }
+}
+
+function saveOneNoteCatalogCache(notebooks: OneNoteCloudNotebook[]): void {
+  const entry: CachedOneNoteCatalog = {
+    accountKey: getCurrentCatalogAccountKey(),
+    notebooks,
+    fetchedAt: Date.now(),
+  };
+  cachedCatalogMem = entry;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(ONENOTE_CATALOG_CACHE_KEY, JSON.stringify(entry));
+    }
+  } catch { /* ignore */ }
+}
+
+export function getCachedOneNoteCatalog(): OneNoteCloudNotebook[] | null {
+  const st = getOneNoteAuthState();
+  if (!st.accessToken && !st.refreshToken) return null;
+  const accountKey = getCurrentCatalogAccountKey();
+  if (cachedCatalogMem && cachedCatalogMem.accountKey === accountKey && cachedCatalogMem.notebooks.length > 0) {
+    return cachedCatalogMem.notebooks;
+  }
+  try {
+    if (typeof sessionStorage === 'undefined') return null;
+    const raw = sessionStorage.getItem(ONENOTE_CATALOG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedOneNoteCatalog>;
+    if (
+      parsed
+      && parsed.accountKey === accountKey
+      && Array.isArray(parsed.notebooks)
+      && parsed.notebooks.length > 0
+    ) {
+      cachedCatalogMem = {
+        accountKey,
+        notebooks: parsed.notebooks,
+        fetchedAt: typeof parsed.fetchedAt === 'number' ? parsed.fetchedAt : Date.now(),
+      };
+      return cachedCatalogMem.notebooks;
+    }
+  } catch { /* ignore */ }
+  return null;
+}
 
 export interface OneNoteAuthState {
   clientId: string;
@@ -355,6 +423,7 @@ export function clearOneNoteAuth(): void {
   } catch { /* ignore */ }
   writeRememberedOneNoteSession(null);
   clearPendingPkceSession();
+  clearOneNoteCatalogCache();
 }
 
 export async function startOneNoteAuth(customClientId?: string, customRedirectUri?: string): Promise<string> {
@@ -485,17 +554,59 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+let graphThrottleUntilMs = 0;
+
+function recordGraphThrottle(waitMs: number): void {
+  if (waitMs > 0) {
+    graphThrottleUntilMs = Math.max(graphThrottleUntilMs, Date.now() + waitMs);
+  }
+}
+
+async function sleepWithCountdown(
+  ms: number,
+  signal?: AbortSignal,
+  onTick?: (remainSec: number) => void,
+): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return;
+  if (!onTick || ms < 1_500) {
+    await sleep(ms, signal);
+    return;
+  }
+  const deadline = Date.now() + ms;
+  while (!signal?.aborted) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    onTick(Math.max(1, Math.ceil(remaining / 1000)));
+    await sleep(Math.min(1_000, remaining), signal);
+  }
+}
+
+async function waitForGraphThrottleGate(
+  signal?: AbortSignal,
+  onWait?: (message: string) => void,
+): Promise<void> {
+  const remaining = graphThrottleUntilMs - Date.now();
+  if (remaining <= 0) return;
+  await sleepWithCountdown(remaining, signal, onWait
+    ? (sec) => onWait(`微软 OneNote 接口限流冷却中，将在 ${sec} 秒后自动继续…`)
+    : undefined);
+  throwIfAborted(signal);
+}
+
 async function graphFetchWithRetry(
   url: string,
   tokenOrRef: string | { current: string },
   accept?: string,
   signal?: AbortSignal,
+  onWait?: (message: string) => void,
 ): Promise<string> {
   const tokenRef = typeof tokenOrRef === 'string' ? { current: tokenOrRef } : tokenOrRef;
   let refreshedOnce = false;
   let lastNetworkError = '未知网络错误';
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+  const maxAttempts = 5;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     throwIfAborted(signal);
+    await waitForGraphThrottleGate(signal, onWait);
     let res: Awaited<ReturnType<typeof platformHttp>>;
     try {
       res = await platformHttp(url, {
@@ -510,11 +621,14 @@ async function graphFetchWithRetry(
     } catch (err) {
       throwIfAborted(signal);
       lastNetworkError = err instanceof Error ? err.message : String(err);
-      if (attempt < 4) {
-        await sleep(Math.min(8_000, 1200 * (attempt + 1)), signal);
+      if (attempt < maxAttempts - 1) {
+        const waitMs = Math.min(10_000, 1500 * (attempt + 1));
+        await sleepWithCountdown(waitMs, signal, onWait
+          ? (sec) => onWait(`网络连接抖动，正在 ${sec} 秒后自动重试（第 ${attempt + 1}/${maxAttempts - 1} 次）…`)
+          : undefined);
         continue;
       }
-      throw new Error(`网络请求失败（已重试 5 次）：${lastNetworkError}`);
+      throw new Error(`网络请求失败（已重试 ${maxAttempts} 次）：${lastNetworkError}`);
     }
     if (res.ok) return res.text;
     if (isOneNotePasswordProtectedError(res.status, res.text || '')) {
@@ -530,20 +644,31 @@ async function graphFetchWithRetry(
         // Fall through to throw 401 error below
       }
     }
-    if (isRetryableOneNoteHttpStatus(res.status) && attempt < 4) {
-      const retryAfterSec = Number.parseInt(res.headers?.['retry-after'] ?? '', 10);
-      const waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
-        ? Math.min(20_000, retryAfterSec * 1000)
-        : Math.min(12_000, 1200 * (attempt + 1));
-      await sleep(waitMs, signal);
-      continue;
+    const retryAfterHeader = res.headers?.['retry-after'] ?? null;
+    if (isRetryableOneNoteHttpStatus(res.status)) {
+      const waitMs = computeOneNoteRetryDelayMs({
+        status: res.status,
+        attempt,
+        retryAfterHeader,
+        maxWaitMs: 90_000,
+      });
+      if (res.status === 429) {
+        recordGraphThrottle(waitMs);
+      }
+      if (attempt < maxAttempts - 1) {
+        await sleepWithCountdown(waitMs, signal, onWait
+          ? (sec) => onWait(
+            res.status === 429
+              ? `微软 OneNote 接口触发限流（HTTP 429），正在自动等待 ${sec} 秒后重试（第 ${attempt + 1}/${maxAttempts - 1} 次）…`
+              : `微软 OneNote 云端暂时繁忙（HTTP ${res.status}），${sec} 秒后自动重试…`,
+          )
+          : undefined);
+        continue;
+      }
     }
-    if (res.status === 401 || res.status === 403) {
-      throw new Error(`OneNote 权限不足或登录已过期（HTTP ${res.status}），请确认已同意 Notes.Read 权限`);
-    }
-    throw new Error(`Microsoft Graph 请求失败（HTTP ${res.status}）`);
+    throw new Error(formatOneNoteGraphError(res.status, res.text, retryAfterHeader));
   }
-  throw new Error('OneNote 接口请求次数超出限流重试上限');
+  throw new Error(formatOneNoteGraphError(429));
 }
 
 function base64ToBlob(base64: string, mime: string): Blob {
@@ -618,6 +743,13 @@ async function downloadGraphBinaryToVault(
     if (signal?.aborted) return { result: null, reason: '导入已取消' };
     for (let attempt = 0; attempt < 3; attempt += 1) {
       if (signal?.aborted) return { result: null, reason: '导入已取消' };
+      if (candidate.withAuth) {
+        try {
+          await waitForGraphThrottleGate(signal);
+        } catch {
+          return { result: null, reason: '导入已取消' };
+        }
+      }
       const headers: Record<string, string> = candidate.withAuth
         ? { Authorization: `Bearer ${tokenRef.current}` }
         : {};
@@ -641,13 +773,18 @@ async function downloadGraphBinaryToVault(
             continue;
           } catch { /* fall through */ }
         }
-        if (isRetryableOneNoteHttpStatus(payload.status) && attempt < 2) {
-          const retryAfterSec = Number.parseInt(payload.retryAfter ?? '', 10);
-          const waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
-            ? Math.min(15_000, retryAfterSec * 1000)
-            : 900 * (attempt + 1);
-          await sleep(waitMs, signal);
-          continue;
+        if (isRetryableOneNoteHttpStatus(payload.status)) {
+          const waitMs = computeOneNoteRetryDelayMs({
+            status: payload.status,
+            attempt,
+            retryAfterHeader: payload.retryAfter,
+            maxWaitMs: 65_000,
+          });
+          if (payload.status === 429) recordGraphThrottle(waitMs);
+          if (attempt < 2) {
+            await sleep(waitMs, signal);
+            continue;
+          }
         }
         const detail = payload.error ? `: ${payload.error.slice(0, 80)}` : '';
         lastReason = `HTTP ${payload.status}${detail}`;
@@ -685,6 +822,13 @@ async function downloadGraphBinary(
     if (signal?.aborted) return { blob: null, reason: '导入已取消' };
     for (let attempt = 0; attempt < 3; attempt += 1) {
       if (signal?.aborted) return { blob: null, reason: '导入已取消' };
+      if (candidate.withAuth) {
+        try {
+          await waitForGraphThrottleGate(signal);
+        } catch {
+          return { blob: null, reason: '导入已取消' };
+        }
+      }
       const headers: Record<string, string> = candidate.withAuth
         ? { Authorization: `Bearer ${tokenRef.current}` }
         : {};
@@ -715,13 +859,18 @@ async function downloadGraphBinary(
               continue;
             } catch { /* fall through */ }
           }
-          if (isRetryableOneNoteHttpStatus(payload.status) && attempt < 2) {
-            const retryAfterSec = Number.parseInt(payload.retryAfter ?? '', 10);
-            const waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
-              ? Math.min(15_000, retryAfterSec * 1000)
-              : 900 * (attempt + 1);
-            await sleep(waitMs, signal);
-            continue;
+          if (isRetryableOneNoteHttpStatus(payload.status)) {
+            const waitMs = computeOneNoteRetryDelayMs({
+              status: payload.status,
+              attempt,
+              retryAfterHeader: payload.retryAfter,
+              maxWaitMs: 65_000,
+            });
+            if (payload.status === 429) recordGraphThrottle(waitMs);
+            if (attempt < 2) {
+              await sleep(waitMs, signal);
+              continue;
+            }
           }
           const detail = payload.error ? `: ${payload.error.slice(0, 80)}` : '';
           lastReason = `HTTP ${payload.status}${detail}`;
@@ -747,13 +896,18 @@ async function downloadGraphBinary(
             continue;
           } catch { /* fall through */ }
         }
-        if (isRetryableOneNoteHttpStatus(res.status) && attempt < 2) {
-          const retryAfterSec = Number.parseInt(res.headers.get('retry-after') ?? '', 10);
-          const waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
-            ? Math.min(15_000, retryAfterSec * 1000)
-            : 900 * (attempt + 1);
-          await sleep(waitMs, signal);
-          continue;
+        if (isRetryableOneNoteHttpStatus(res.status)) {
+          const waitMs = computeOneNoteRetryDelayMs({
+            status: res.status,
+            attempt,
+            retryAfterHeader: res.headers.get('retry-after'),
+            maxWaitMs: 65_000,
+          });
+          if (res.status === 429) recordGraphThrottle(waitMs);
+          if (attempt < 2) {
+            await sleep(waitMs, signal);
+            continue;
+          }
         }
         lastReason = `HTTP ${res.status}`;
         break;
@@ -779,13 +933,14 @@ async function fetchAllGraphValues<T>(
   tokenRef: { current: string },
   signal?: AbortSignal,
   onTruncated?: (fetchedCount: number) => void,
+  onWait?: (message: string) => void,
 ): Promise<T[]> {
   const items: T[] = [];
   let url: string | null = initialUrl;
   let pageCount = 0;
   while (url && pageCount < MAX_GRAPH_PAGINATION_REQUESTS) {
     throwIfAborted(signal);
-    const raw = await graphFetchWithRetry(url, tokenRef, undefined, signal);
+    const raw = await graphFetchWithRetry(url, tokenRef, undefined, signal, onWait);
     const json = JSON.parse(raw) as { value?: T[]; '@odata.nextLink'?: string };
     if (Array.isArray(json.value)) {
       items.push(...json.value);
@@ -799,6 +954,29 @@ async function fetchAllGraphValues<T>(
   return items;
 }
 
+interface GraphSectionItem {
+  id: string;
+  displayName?: string;
+}
+
+interface GraphSectionGroupItem {
+  id: string;
+  displayName?: string;
+  sections?: GraphSectionItem[];
+  'sections@odata.nextLink'?: string;
+  sectionGroups?: GraphSectionGroupItem[];
+  'sectionGroups@odata.nextLink'?: string;
+}
+
+interface GraphNotebookExpandedItem {
+  id: string;
+  displayName?: string;
+  sections?: GraphSectionItem[];
+  'sections@odata.nextLink'?: string;
+  sectionGroups?: GraphSectionGroupItem[];
+  'sectionGroups@odata.nextLink'?: string;
+}
+
 async function fetchSectionsInGroup(
   groupId: string,
   prefix: string,
@@ -806,30 +984,65 @@ async function fetchSectionsInGroup(
   out: OneNoteCloudSection[],
   signal?: AbortSignal,
   depth = 0,
+  onWait?: (message: string) => void,
 ): Promise<void> {
   if (depth > 8) return;
   try {
-    const secs = await fetchAllGraphValues<{ id: string; displayName: string }>(
-      `https://graph.microsoft.com/v1.0/me/onenote/sectionGroups/${encodeURIComponent(groupId)}/sections?$select=id,displayName&$top=100`,
-      tokenRef,
-      signal,
-    );
+    // Prefer $expand on the sectionGroup itself so sections + child groups take 1 request instead of 2.
+    let secs: GraphSectionItem[] | null = null;
+    let subs: GraphSectionGroupItem[] | null = null;
+    try {
+      const raw = await graphFetchWithRetry(
+        `https://graph.microsoft.com/v1.0/me/onenote/sectionGroups/${encodeURIComponent(groupId)}?$select=id,displayName&$expand=sections($select=id,displayName),sectionGroups($select=id,displayName)`,
+        tokenRef,
+        undefined,
+        signal,
+        onWait,
+      );
+      const grp = JSON.parse(raw) as GraphSectionGroupItem;
+      secs = Array.isArray(grp.sections) ? [...grp.sections] : [];
+      if (typeof grp['sections@odata.nextLink'] === 'string') {
+        secs.push(...await fetchAllGraphValues<GraphSectionItem>(grp['sections@odata.nextLink'], tokenRef, signal, undefined, onWait));
+      }
+      subs = Array.isArray(grp.sectionGroups) ? [...grp.sectionGroups] : [];
+      if (typeof grp['sectionGroups@odata.nextLink'] === 'string') {
+        subs.push(...await fetchAllGraphValues<GraphSectionGroupItem>(grp['sectionGroups@odata.nextLink'], tokenRef, signal, undefined, onWait));
+      }
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      const msg = err instanceof Error ? err.message : '';
+      if (/HTTP 429|HTTP 401|HTTP 403/i.test(msg)) throw err;
+      // Fallback to separate endpoints if $expand is unsupported for this group
+      secs = await fetchAllGraphValues<GraphSectionItem>(
+        `https://graph.microsoft.com/v1.0/me/onenote/sectionGroups/${encodeURIComponent(groupId)}/sections?$select=id,displayName&$top=100`,
+        tokenRef,
+        signal,
+        undefined,
+        onWait,
+      );
+      subs = await fetchAllGraphValues<GraphSectionGroupItem>(
+        `https://graph.microsoft.com/v1.0/me/onenote/sectionGroups/${encodeURIComponent(groupId)}/sectionGroups?$select=id,displayName&$top=100`,
+        tokenRef,
+        signal,
+        undefined,
+        onWait,
+      );
+    }
+
     for (const sec of secs) {
+      const secName = sec.displayName || '未命名分节';
       out.push({
         id: sec.id,
-        displayName: sec.displayName || '未命名分节',
+        displayName: secName,
         groupPath: prefix,
-        label: prefix ? `${prefix} / ${sec.displayName}` : sec.displayName,
+        label: prefix ? `${prefix} / ${secName}` : secName,
       });
     }
-    const subs = await fetchAllGraphValues<{ id: string; displayName: string }>(
-      `https://graph.microsoft.com/v1.0/me/onenote/sectionGroups/${encodeURIComponent(groupId)}/sectionGroups?$select=id,displayName&$top=100`,
-      tokenRef,
-      signal,
-    );
     for (const sub of subs) {
-      const nextPrefix = prefix ? `${prefix} / ${sub.displayName}` : sub.displayName;
-      await fetchSectionsInGroup(sub.id, nextPrefix, tokenRef, out, signal, depth + 1);
+      const subName = sub.displayName || '未命名分节组';
+      const nextPrefix = prefix ? `${prefix} / ${subName}` : subName;
+      await sleep(120, signal);
+      await fetchSectionsInGroup(sub.id, nextPrefix, tokenRef, out, signal, depth + 1, onWait);
     }
   } catch (err) {
     if (signal?.aborted) throw err;
@@ -837,26 +1050,98 @@ async function fetchSectionsInGroup(
   }
 }
 
-/** Discover all OneNote notebooks and sections (flattening nested sectionGroups with full pagination). */
+/** Discover all OneNote notebooks and sections (using single-shot $expand to minimize Graph requests and avoid HTTP 429). */
 export async function fetchOneNoteCatalog(
   signal?: AbortSignal,
   onStatus?: (message: string) => void,
   onWarning?: (warning: string) => void,
 ): Promise<OneNoteCloudNotebook[]> {
-  onStatus?.('正在连接微软 OneNote 云端，读取笔记本列表…');
+  onStatus?.('正在连接微软 OneNote 云端，读取笔记本与分节目录…');
   const tokenRef = { current: await ensureOneNoteAccessToken() };
+
+  // Fast path: 1 request fetches all notebooks + top-level sections + top-level sectionGroups.
+  let expandedNotebooks: GraphNotebookExpandedItem[] | null = null;
+  try {
+    expandedNotebooks = await fetchAllGraphValues<GraphNotebookExpandedItem>(
+      'https://graph.microsoft.com/v1.0/me/onenote/notebooks?$select=id,displayName&$expand=sections($select=id,displayName),sectionGroups($select=id,displayName)&$top=100',
+      tokenRef,
+      signal,
+      undefined,
+      onStatus,
+    );
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    const msg = err instanceof Error ? err.message : '';
+    // Re-throw auth or rate-limit errors immediately; only fall back if Microsoft rejects $expand itself.
+    if (/HTTP 429|HTTP 401|HTTP 403/i.test(msg)) {
+      throw err;
+    }
+  }
+
+  if (expandedNotebooks !== null) {
+    const notebooks: OneNoteCloudNotebook[] = [];
+    for (const nb of expandedNotebooks) {
+      throwIfAborted(signal);
+      const nbName = nb.displayName || 'OneNote 笔记本';
+      const sections: OneNoteCloudSection[] = [];
+      const topSections = Array.isArray(nb.sections) ? [...nb.sections] : [];
+      if (typeof nb['sections@odata.nextLink'] === 'string') {
+        onStatus?.(`正在加载笔记本「${nbName}」的其余分节…`);
+        topSections.push(
+          ...await fetchAllGraphValues<GraphSectionItem>(nb['sections@odata.nextLink'], tokenRef, signal, undefined, onStatus),
+        );
+      }
+      for (const sec of topSections) {
+        const secName = sec.displayName || '未命名分节';
+        sections.push({
+          id: sec.id,
+          displayName: secName,
+          label: secName,
+        });
+      }
+      const topGroups = Array.isArray(nb.sectionGroups) ? [...nb.sectionGroups] : [];
+      if (typeof nb['sectionGroups@odata.nextLink'] === 'string') {
+        topGroups.push(
+          ...await fetchAllGraphValues<GraphSectionGroupItem>(nb['sectionGroups@odata.nextLink'], tokenRef, signal, undefined, onStatus),
+        );
+      }
+      if (topGroups.length > 0) {
+        onStatus?.(`正在展开笔记本「${nbName}」中的 ${topGroups.length} 个分节组…`);
+        for (const grp of topGroups) {
+          throwIfAborted(signal);
+          await sleep(120, signal);
+          await fetchSectionsInGroup(grp.id, grp.displayName || '分节组', tokenRef, sections, signal, 0, onStatus);
+        }
+      }
+      notebooks.push({
+        id: nb.id,
+        displayName: nbName,
+        sections,
+      });
+    }
+    if (notebooks.length > 0) {
+      saveOneNoteCatalogCache(notebooks);
+    }
+    return notebooks;
+  }
+
+  // Fallback path: separate queries per notebook when $expand is rejected by Graph
   const nbs = await fetchAllGraphValues<{ id: string; displayName: string }>(
     'https://graph.microsoft.com/v1.0/me/onenote/notebooks?$select=id,displayName&$top=100',
     tokenRef,
     signal,
+    undefined,
+    onStatus,
   );
   const notebooks: OneNoteCloudNotebook[] = [];
   let failedNotebookCount = 0;
   const failedNotebookNames: string[] = [];
   let lastNotebookError: unknown = null;
 
-  for (const nb of nbs) {
+  for (let nbIdx = 0; nbIdx < nbs.length; nbIdx += 1) {
+    const nb = nbs[nbIdx];
     throwIfAborted(signal);
+    if (nbIdx > 0) await sleep(150, signal);
     const nbName = nb.displayName || 'OneNote 笔记本';
     onStatus?.(`正在读取笔记本「${nbName}」的分节目录…`);
     const sections: OneNoteCloudSection[] = [];
@@ -865,6 +1150,8 @@ export async function fetchOneNoteCatalog(
         `https://graph.microsoft.com/v1.0/me/onenote/notebooks/${encodeURIComponent(nb.id)}/sections?$select=id,displayName&$top=100`,
         tokenRef,
         signal,
+        undefined,
+        onStatus,
       );
       for (const sec of secs) {
         sections.push({
@@ -878,9 +1165,12 @@ export async function fetchOneNoteCatalog(
           `https://graph.microsoft.com/v1.0/me/onenote/notebooks/${encodeURIComponent(nb.id)}/sectionGroups?$select=id,displayName&$top=100`,
           tokenRef,
           signal,
+          undefined,
+          onStatus,
         );
         for (const grp of grps) {
-          await fetchSectionsInGroup(grp.id, grp.displayName, tokenRef, sections, signal);
+          await sleep(120, signal);
+          await fetchSectionsInGroup(grp.id, grp.displayName, tokenRef, sections, signal, 0, onStatus);
         }
       } catch (err) {
         if (signal?.aborted) throw err;
@@ -907,6 +1197,9 @@ export async function fetchOneNoteCatalog(
   if (failedNotebookCount > 0) {
     onWarning?.(`有 ${failedNotebookCount} 个云端笔记本因网络或权限未能列出（${failedNotebookNames.slice(0, 3).join('、')}${failedNotebookNames.length > 3 ? ' 等' : ''}），其余已正常加载`);
   }
+  if (notebooks.length > 0) {
+    saveOneNoteCatalogCache(notebooks);
+  }
   return notebooks;
 }
 
@@ -915,6 +1208,7 @@ export async function fetchOneNoteSectionPages(
   tokenOrRef: string | { current: string },
   signal?: AbortSignal,
   onTruncated?: (fetchedCount: number) => void,
+  onWait?: (message: string) => void,
 ): Promise<OneNoteCloudPageMeta[]> {
   const tokenRef = typeof tokenOrRef === 'string' ? { current: tokenOrRef } : tokenOrRef;
   const rawPages = await fetchAllGraphValues<{
@@ -928,6 +1222,7 @@ export async function fetchOneNoteSectionPages(
     tokenRef,
     signal,
     onTruncated,
+    onWait,
   );
   const pages: OneNoteCloudPageMeta[] = rawPages.map((p, idx) => {
     const parsedTime = p.createdDateTime ? Date.parse(p.createdDateTime) : Number.NaN;
@@ -946,9 +1241,15 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function sanitizeOneNoteAlt(alt: string): string {
+  const collapsed = alt.replace(/\s+/g, ' ').trim();
+  if (!collapsed) return 'image';
+  return collapsed.length > 200 ? `${collapsed.slice(0, 200)}…` : collapsed;
+}
+
 function buildInlineImgTag(assetId: string, alt: string, width?: number): string {
   const widthStyle = width ? `width:${width}px;max-width:100%` : 'max-width:100%';
-  return `<img class="inline-image" data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(alt)}" style="${widthStyle}" />`;
+  return `<img class="inline-image" data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(sanitizeOneNoteAlt(alt))}" style="${widthStyle}" />`;
 }
 
 async function populateOneNotePageFromHtml(params: {
@@ -1305,10 +1606,19 @@ export async function importOneNoteCloudSections(
       break;
     }
     const sec = params.sections[i];
+    if (i > 0) await sleep(120, signal);
     try {
-      const pages = await fetchOneNoteSectionPages(sec.id, tokenRef, signal, (count) => {
-        warnings.push(`分节「${sec.label}」页面数量达到分页安全上限（已拉取 ${count} 篇），后续页面可能未完整列出`);
-      });
+      const pages = await fetchOneNoteSectionPages(
+        sec.id,
+        tokenRef,
+        signal,
+        (count) => {
+          warnings.push(`分节「${sec.label}」页面数量达到分页安全上限（已拉取 ${count} 篇），后续页面可能未完整列出`);
+        },
+        (waitMsg) => {
+          onProgress?.({ current: i, total: params.sections.length, phase: waitMsg, detail: sec.label });
+        },
+      );
       sectionPagesList.push({ section: sec, pages });
       totalPages += pages.length;
     } catch (err) {
@@ -1424,14 +1734,40 @@ export async function importOneNoteCloudSections(
         if (!firstImportedPageId) firstImportedPageId = emptyPg.id;
       }
 
-      // Snapshot pre-existing page title counts BEFORE importing this section.
-      // Never add newly imported titles from the current batch here, otherwise distinct
-      // pages with identical titles (e.g. multiple "无标题页面" / "会议纪要") would be dropped.
+      // Snapshot pre-existing pages BEFORE importing this section.
+      // Normal populated pages are counted in preExistingTitleCounts so skipDuplicates skips them;
+      // failed placeholder pages (from a prior interrupted/429 run) are queued for in-place repair
+      // instead of being skipped or duplicated.
       const preExistingTitleCounts = new Map<string, number>();
+      const reusableFailedPagesByTitle = new Map<string, Array<{ pageId: string; placeholderBlockId: string }>>();
       if (isReusedExisting) {
-        for (const p of useStore.getState().pages) {
-          if (p.sectionId === sectionId) {
-            const key = p.title.trim();
+        const snapState = useStore.getState();
+        const sectionPages = snapState.pages.filter((p) => p.sectionId === sectionId);
+        const sectionPageIds = new Set(sectionPages.map((p) => p.id));
+        const blocksByPage = new Map<string, typeof snapState.blocks>();
+        for (const b of snapState.blocks) {
+          if (!sectionPageIds.has(b.pageId)) continue;
+          let list = blocksByPage.get(b.pageId);
+          if (!list) {
+            list = [];
+            blocksByPage.set(b.pageId, list);
+          }
+          list.push(b);
+        }
+        for (const p of sectionPages) {
+          const key = p.title.trim();
+          const pageBlocks = blocksByPage.get(p.id) ?? [];
+          if (
+            !isPageLocked(p, targetSec, snapState.unlockedIds)
+            && isFailedOneNotePlaceholderBlocks(pageBlocks)
+          ) {
+            let queue = reusableFailedPagesByTitle.get(key);
+            if (!queue) {
+              queue = [];
+              reusableFailedPagesByTitle.set(key, queue);
+            }
+            queue.push({ pageId: p.id, placeholderBlockId: pageBlocks[0].id });
+          } else {
             preExistingTitleCounts.set(key, (preExistingTitleCounts.get(key) ?? 0) + 1);
           }
         }
@@ -1447,24 +1783,33 @@ export async function importOneNoteCloudSections(
           break;
         }
         const pageSlice = pages.slice(i, i + 2);
-        // Decide duplicate skip deterministically before parallel fetch
+        // Decide duplicate skip or in-place failed-placeholder repair deterministically before parallel fetch
         const batchDecisions = pageSlice.map((meta) => {
-          if (!skipDuplicates) return { meta, shouldSkip: false };
-          if (importedIds.has(meta.id)) return { meta, shouldSkip: true };
+          if (!skipDuplicates) {
+            return { meta, shouldSkip: false, repairTarget: null as { pageId: string; placeholderBlockId: string } | null };
+          }
+          if (importedIds.has(meta.id)) {
+            return { meta, shouldSkip: true, repairTarget: null as { pageId: string; placeholderBlockId: string } | null };
+          }
           if (isReusedExisting) {
             const key = meta.title.trim();
+            const failedQueue = reusableFailedPagesByTitle.get(key);
+            if (failedQueue && failedQueue.length > 0) {
+              const repairTarget = failedQueue.shift() ?? null;
+              return { meta, shouldSkip: false, repairTarget };
+            }
             const rem = preExistingTitleCounts.get(key) ?? 0;
             if (rem > 0) {
               preExistingTitleCounts.set(key, rem - 1);
-              return { meta, shouldSkip: true };
+              return { meta, shouldSkip: true, repairTarget: null as { pageId: string; placeholderBlockId: string } | null };
             }
           }
-          return { meta, shouldSkip: false };
+          return { meta, shouldSkip: false, repairTarget: null as { pageId: string; placeholderBlockId: string } | null };
         });
         const contents = await Promise.all(
-          batchDecisions.map(async ({ meta, shouldSkip }) => {
+          batchDecisions.map(async ({ meta, shouldSkip, repairTarget }) => {
             if (shouldSkip) {
-              return { meta, rawHtml: null as string | null, error: null as string | null, skipped: true };
+              return { meta, repairTarget, rawHtml: null as string | null, error: null as string | null, skipped: true };
             }
             try {
               const rawHtml = await graphFetchWithRetry(
@@ -1472,11 +1817,20 @@ export async function importOneNoteCloudSections(
                 tokenRef,
                 'text/html',
                 signal,
+                (waitMsg) => {
+                  onProgress?.({
+                    current: donePages,
+                    total: totalWork,
+                    phase: waitMsg,
+                    detail: `${section.label} / ${meta.title}`,
+                  });
+                },
               );
-              return { meta, rawHtml, error: null as string | null, skipped: false };
+              return { meta, repairTarget, rawHtml, error: null as string | null, skipped: false };
             } catch (err) {
               return {
                 meta,
+                repairTarget,
                 rawHtml: null,
                 error: err instanceof Error ? err.message : String(err),
                 skipped: false,
@@ -1504,44 +1858,67 @@ export async function importOneNoteCloudSections(
           onProgress?.({
             current: donePages,
             total: totalWork,
-            phase: '下载正文与图片附件',
+            phase: item.repairTarget ? '原地补齐此前失败页面' : '下载正文与图片附件',
             detail: `${section.label} / ${item.meta.title}`,
           });
 
           const lvl = Math.max(0, Math.min(2, item.meta.level));
-          const parentId = lvl > 0 ? lastByLevel[lvl - 1] : undefined;
-          pageOrder += 1;
-          const newPage = createImportPage({
-            sectionId,
-            title: item.meta.title,
-            order: pageOrder,
-            parentId,
-            createdAt: item.meta.createdAt,
-          });
-          const pageId = newPage.id;
-          batch.addPage(newPage);
-          if (secHasLock) {
-            await batch.flush();
-          }
-          if (!firstImportedPageId) firstImportedPageId = pageId;
-          lastByLevel[lvl] = pageId;
-          importedPages += 1;
+          let pageId: string;
 
-          if (!item.rawHtml) {
-            const reason = item.error ?? '未知错误';
-            const placeholderBlk = createImportTextBlock(pageId, 48, 36, '<p>（该 OneNote 页面内容下载失败）</p>', 1);
-            batch.addBlock(placeholderBlk);
-            failedItems.push({
-              kind: 'page',
-              remotePageId: item.meta.id,
-              localPageId: pageId,
-              placeholderBlockId: placeholderBlk.id,
-              pageTitle: item.meta.title,
-              reason,
+          if (item.repairTarget) {
+            pageId = item.repairTarget.pageId;
+            if (!firstImportedPageId) firstImportedPageId = pageId;
+            lastByLevel[lvl] = pageId;
+            if (!item.rawHtml) {
+              const reason = item.error ?? '未知错误';
+              failedItems.push({
+                kind: 'page',
+                remotePageId: item.meta.id,
+                localPageId: pageId,
+                placeholderBlockId: item.repairTarget.placeholderBlockId,
+                pageTitle: item.meta.title,
+                reason,
+              });
+              warnings.push(`页面「${item.meta.title}」补齐下载仍失败：${reason}`);
+              continue;
+            }
+            useStore.getState().discardBlock(item.repairTarget.placeholderBlockId);
+            importedPages += 1;
+          } else {
+            const parentId = lvl > 0 ? lastByLevel[lvl - 1] : undefined;
+            pageOrder += 1;
+            const newPage = createImportPage({
+              sectionId,
+              title: item.meta.title,
+              order: pageOrder,
+              parentId,
+              createdAt: item.meta.createdAt,
             });
-            warnings.push(`页面「${item.meta.title}」下载失败：${reason}`);
-            await batch.maybeFlush();
-            continue;
+            pageId = newPage.id;
+            batch.addPage(newPage);
+            if (secHasLock) {
+              await batch.flush();
+            }
+            if (!firstImportedPageId) firstImportedPageId = pageId;
+            lastByLevel[lvl] = pageId;
+            importedPages += 1;
+
+            if (!item.rawHtml) {
+              const reason = item.error ?? '未知错误';
+              const placeholderBlk = createImportTextBlock(pageId, 48, 36, ONENOTE_FAILED_PAGE_PLACEHOLDER_HTML, 1);
+              batch.addBlock(placeholderBlk);
+              failedItems.push({
+                kind: 'page',
+                remotePageId: item.meta.id,
+                localPageId: pageId,
+                placeholderBlockId: placeholderBlk.id,
+                pageTitle: item.meta.title,
+                reason,
+              });
+              warnings.push(`页面「${item.meta.title}」下载失败：${reason}`);
+              await batch.maybeFlush();
+              continue;
+            }
           }
 
           const populated = await populateOneNotePageFromHtml({

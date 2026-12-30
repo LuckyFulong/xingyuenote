@@ -8,7 +8,7 @@ import { loadOcrConfig } from './ocrConfig';
 
 const DEFAULT_DELAY_MS = 15_000;
 const INTER_JOB_COOLDOWN_MS = 1_500;
-const IMG_TAG_RE = /<img\b([^>]*)>/gi;
+const IMG_TAG_RE = /<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi;
 const ASSET_ID_RE = /\bdata-asset-id="([^"]+)"/i;
 const HAS_OCR_RE = /\bdata-ocr-text="/i;
 

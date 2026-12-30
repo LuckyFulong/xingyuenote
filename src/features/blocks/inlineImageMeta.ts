@@ -1,7 +1,7 @@
 import type { Block, OcrTextBox } from '../../types';
 import { parseOcrBoxes, serializeOcrBoxes } from '../ocr/imageOcr';
 
-const IMG_TAG_RE = /<img\b([^>]*)>/gi;
+const IMG_TAG_RE = /<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi;
 const ASSET_ID_RE = /\bdata-asset-id="([^"]+)"/i;
 
 function escapeAttr(raw: string): string {

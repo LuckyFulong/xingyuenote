@@ -4,10 +4,15 @@ import { resolveMathliveFontsUrl } from './equation.ts';
 import { estimateHtmlBlockHeight, runWithConcurrency } from './importHelpers.ts';
 import {
   buildOneNoteResourceDownloadCandidates,
+  computeOneNoteRetryDelayMs,
   extractOneNoteResourceId,
+  formatOneNoteGraphError,
+  isFailedOneNotePlaceholderBlocks,
   isOneNotePasswordProtectedError,
   isRetryableOneNoteHttpStatus,
+  ONENOTE_FAILED_PAGE_PLACEHOLDER_HTML,
   parseOneNoteGraphHtml,
+  parseOneNoteRetryAfterMs,
 } from './onenoteHtmlParser.ts';
 
 test('parseOneNoteGraphHtml extracts positioned outlines, to-do tags, images, and attachments', () => {
@@ -239,4 +244,72 @@ test('runWithConcurrency enforces worker cap while preserving result order', asy
   });
   assert.deepEqual(results, [10, 20, 30, 40, 50, 60, 70]);
   assert.ok(maxActive <= 3, `Expected maxActive <= 3, got ${maxActive}`);
+});
+
+test('parseOneNoteRetryAfterMs and computeOneNoteRetryDelayMs honor Graph Retry-After and backoff cleanly', () => {
+  const now = Date.UTC(2026, 11, 30, 8, 0, 0);
+  assert.equal(parseOneNoteRetryAfterMs('45', now), 45_000);
+  assert.equal(parseOneNoteRetryAfterMs('Wed, 30 Dec 2026 08:01:00 GMT', now), 60_000);
+  assert.equal(parseOneNoteRetryAfterMs('invalid', now), null);
+  assert.equal(parseOneNoteRetryAfterMs('0', now), null);
+
+  // Respects full 60s Retry-After (previously truncated to 20s) + 500ms buffer
+  assert.equal(computeOneNoteRetryDelayMs({ status: 429, attempt: 0, retryAfterHeader: '60', nowMs: now }), 60_500);
+  // Caps extreme values safely
+  assert.equal(computeOneNoteRetryDelayMs({ status: 429, attempt: 0, retryAfterHeader: '300', maxWaitMs: 90_000, nowMs: now }), 90_000);
+  // Exponential 429 fallback when Retry-After is omitted
+  assert.equal(computeOneNoteRetryDelayMs({ status: 429, attempt: 0 }), 5_000);
+  assert.equal(computeOneNoteRetryDelayMs({ status: 429, attempt: 2 }), 25_000);
+  // Shorter backoff for transient 503
+  assert.equal(computeOneNoteRetryDelayMs({ status: 503, attempt: 0 }), 1_500);
+});
+
+test('formatOneNoteGraphError produces clear Chinese guidance for 429, auth, 5xx, and JSON errors', () => {
+  const msg429 = formatOneNoteGraphError(429, '', '45');
+  assert.match(msg429, /HTTP 429/);
+  assert.match(msg429, /45 秒/);
+  assert.match(msg429, /OneNote 离线文件/);
+
+  const msg401 = formatOneNoteGraphError(401);
+  assert.match(msg401, /Notes\.Read/);
+
+  const msg503 = formatOneNoteGraphError(503);
+  assert.match(msg503, /HTTP 503/);
+
+  const msgJson = formatOneNoteGraphError(400, JSON.stringify({ error: { message: 'Invalid query option' } }));
+  assert.match(msgJson, /Invalid query option/);
+});
+
+test('isFailedOneNotePlaceholderBlocks detects failed placeholder pages without false positives', () => {
+  assert.equal(isFailedOneNotePlaceholderBlocks([{ type: 'text', html: ONENOTE_FAILED_PAGE_PLACEHOLDER_HTML }]), true);
+  assert.equal(isFailedOneNotePlaceholderBlocks([{ type: 'text', html: ' <p>（该 OneNote 页面内容下载失败）</p> ' }]), true);
+  assert.equal(isFailedOneNotePlaceholderBlocks([]), false);
+  assert.equal(isFailedOneNotePlaceholderBlocks([
+    { type: 'text', html: ONENOTE_FAILED_PAGE_PLACEHOLDER_HTML },
+    { type: 'text', html: '<p>用户自己补写的正文</p>' },
+  ]), false);
+  assert.equal(isFailedOneNotePlaceholderBlocks([{ type: 'text', html: '<p>正常笔记内容</p>' }]), false);
+});
+
+test('parseOneNoteGraphHtml extracts img src even when OCR alt text contains literal > and <div> tags', () => {
+  const sample = `<!doctype html>
+<html>
+  <head><title>网页剪辑截图</title></head>
+  <body>
+    <div style="position:absolute;left:48px;top:96px;width:680px">
+      <p>Clipped from: <a href="http://www.legaldaily.com.cn/index/content/2026-12/19/content_9511509.html">http://www.legaldaily.com.cn/...</a></p>
+      <img alt="二氵 却台号 首页>首页即时滚动新闻 src=fake </div> 结束" width="624" data-fullres-src="https://graph.microsoft.com/v1.0/me/onenote/resources/full123/$value" src="https://graph.microsoft.com/v1.0/me/onenote/resources/thumb123/$value" />
+      <p>结尾段落</p>
+    </div>
+  </body>
+</html>`;
+  const parsed = parseOneNoteGraphHtml(sample);
+  assert.equal(parsed.blocks.length, 1);
+  assert.equal(parsed.blocks[0].images.length, 1);
+  assert.equal(parsed.blocks[0].images[0].url, 'https://graph.microsoft.com/v1.0/me/onenote/resources/full123/$value');
+  assert.equal(parsed.blocks[0].images[0].fallbackUrl, 'https://graph.microsoft.com/v1.0/me/onenote/resources/thumb123/$value');
+  assert.equal(parsed.blocks[0].images[0].width, 624);
+  assert.ok(parsed.blocks[0].html.includes(parsed.blocks[0].images[0].token));
+  assert.ok(parsed.blocks[0].html.includes('结尾段落'));
+  assert.ok(!parsed.blocks[0].html.includes('<img'), 'Raw un-downloaded <img> tag should be replaced with token');
 });

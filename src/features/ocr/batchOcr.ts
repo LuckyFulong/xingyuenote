@@ -32,7 +32,7 @@ export interface BatchOcrProgress {
   cancelled: boolean;
 }
 
-const IMG_TAG_RE = /<img\b([^>]*)>/gi;
+const IMG_TAG_RE = /<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi;
 const ASSET_ID_RE = /\bdata-asset-id="([^"]+)"/i;
 const HAS_OCR_TEXT_RE = /\bdata-ocr-text="([^"]*)"/i;
 const HAS_OCR_BOXES_RE = /\bdata-ocr-boxes="([^"]+)"/i;

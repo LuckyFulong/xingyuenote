@@ -32,6 +32,7 @@ import {
   clearOneNoteAuth,
   completeOneNoteAuth,
   fetchOneNoteCatalog,
+  getCachedOneNoteCatalog,
   getOneNoteAuthState,
   getOneNoteRememberLogin,
   importOneNoteCloudSections,
@@ -109,8 +110,17 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogStatus, setCatalogStatus] = useState('正在读取微软云端笔记本与分节目录…');
   const [cloudFilter, setCloudFilter] = useState('');
-  const [cloudNotebooks, setCloudNotebooks] = useState<OneNoteCloudNotebook[]>([]);
-  const [selectedCloudSecIds, setSelectedCloudSecIds] = useState<Set<string>>(new Set());
+  const [cloudNotebooks, setCloudNotebooks] = useState<OneNoteCloudNotebook[]>(() => getCachedOneNoteCatalog() ?? []);
+  const [selectedCloudSecIds, setSelectedCloudSecIds] = useState<Set<string>>(() => {
+    const cached = getCachedOneNoteCatalog();
+    const ids = new Set<string>();
+    if (cached) {
+      for (const nb of cached) {
+        for (const s of nb.sections) ids.add(s.id);
+      }
+    }
+    return ids;
+  });
   const [cloudReport, setCloudReport] = useState<OneNoteImportResult | null>(null);
 
   // OneNote Offline tab state
@@ -127,14 +137,15 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy && !catalogLoading) {
+      if (e.key === 'Escape' && !busy) {
         e.preventDefault();
+        catalogAbortRef.current?.abort();
         onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, catalogLoading, onClose]);
+  }, [busy, onClose]);
 
   useEffect(() => {
     return () => {
@@ -178,7 +189,7 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
   };
 
   useEffect(() => {
-    if (tab === 'onenote-cloud' && isSignedIn && cloudNotebooks.length === 0 && !busy && !catalogLoading) {
+    if (tab === 'onenote-cloud' && isSignedIn && cloudNotebooks.length === 0 && !busy && !catalogLoading && !catalogAbortRef.current) {
       void loadCloudCatalog();
     }
   }, [tab, isSignedIn]);
@@ -279,6 +290,7 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
     completingAuthRef.current = true;
     setBusy(true);
     setError(null);
+    let signedInOk = false;
     try {
       const next = await completeOneNoteAuth(rawCallback);
       void cancelDesktopOAuthLoopback();
@@ -287,22 +299,15 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
       setWaitingCallback(false);
       setLoopbackListening(false);
       notify(`已登录微软账号${next.accountEmail ? `：${next.accountEmail}` : ''}`);
-      setCatalogLoading(true);
-      setCatalogStatus('正在读取微软云端笔记本与分节目录…');
-      const catalog = await fetchOneNoteCatalog(undefined, setCatalogStatus);
-      setCloudNotebooks(catalog);
-      const allIds = new Set<string>();
-      for (const nb of catalog) {
-        for (const s of nb.sections) allIds.add(s.id);
-      }
-      setSelectedCloudSecIds(allIds);
-      setNotebookName(catalog[0]?.displayName || 'OneNote 导入');
+      signedInOk = true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       completingAuthRef.current = false;
-      setCatalogLoading(false);
       setBusy(false);
+    }
+    if (signedInOk) {
+      void loadCloudCatalog();
     }
   };
 
@@ -606,7 +611,16 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
       >
         <div className="dialog-head">
           <h2>数据迁移中心</h2>
-          <button type="button" className="icon-btn xs" aria-label="关闭" disabled={busy || catalogLoading} onClick={onClose}>
+          <button
+            type="button"
+            className="icon-btn xs"
+            aria-label="关闭"
+            disabled={busy}
+            onClick={() => {
+              catalogAbortRef.current?.abort();
+              onClose();
+            }}
+          >
             <FluentIcon icon={Dismiss24Regular} size={15} />
           </button>
         </div>
@@ -704,7 +718,23 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
             }}
           />
 
-          {error && <div className="migration-error" role="alert">{error}</div>}
+          {error && (
+            <div className="migration-error" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <span style={{ flex: 1, minWidth: 220 }}>{error}</span>
+              {tab === 'onenote-cloud' && /429|限流/.test(error) && !busy && (
+                <button
+                  type="button"
+                  className="btn compact"
+                  onClick={() => {
+                    setTab('onenote-offline');
+                    setError(null);
+                  }}
+                >
+                  切换到离线文件导入
+                </button>
+              )}
+            </div>
+          )}
 
           {/* ================= TAB 1: OBSIDIAN ================= */}
           {tab === 'obsidian' && (
@@ -943,9 +973,22 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
 
               {isSignedIn && catalogLoading && !cloudReport && (
                 <div className="migration-card is-grow">
-                  <div className="migration-loading-banner" role="status" aria-live="polite">
-                    <span className="migration-loading-ring" />
-                    <span>{catalogStatus}</span>
+                  <div className="migration-loading-banner" role="status" aria-live="polite" style={{ justifyContent: 'space-between' }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                      <span className="migration-loading-ring" />
+                      <span>{catalogStatus}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn compact ghost"
+                      onClick={() => {
+                        catalogAbortRef.current?.abort();
+                        catalogAbortRef.current = null;
+                        setCatalogLoading(false);
+                      }}
+                    >
+                      取消读取
+                    </button>
                   </div>
                   <div className="migration-skeleton-grid" aria-hidden="true">
                     <div className="migration-skeleton-line is-title" />
@@ -1086,7 +1129,7 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
                           disabled={busy}
                           onChange={(e) => setSkipCloudDuplicates(e.target.checked)}
                         />
-                        <span>跳过当前笔记本中已导入的同名分节与页面（断点续导防重复）</span>
+                        <span>跳过当前笔记本中已导入的同名分节与页面（断点续导防重复，并自动原地补齐此前下载失败的占位页）</span>
                       </label>
                     )}
                   </div>
