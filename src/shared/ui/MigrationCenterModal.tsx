@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft24Regular,
   ArrowSync24Regular,
   ArrowUpload24Regular,
   Cloud24Regular,
-  Dismiss24Regular,
   DocumentText24Regular,
   FolderOpen24Regular,
   Open24Regular,
@@ -596,36 +596,40 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
 
   const pct = progress ? Math.min(100, Math.round((progress.current / Math.max(1, progress.total)) * 100)) : 0;
 
+  const handleSafeClose = () => {
+    if (busy) return;
+    catalogAbortRef.current?.abort();
+    onClose();
+  };
+
   return createPortal(
     <div
-      className="overlay"
+      className={`migration-page${nativeDesktop ? ' is-desktop' : ''}`}
+      role="region"
+      aria-label="数据迁移中心"
       onPointerDown={(e) => e.stopPropagation()}
-      onMouseDown={() => { if (!busy && !catalogLoading) onClose(); }}
+      onMouseDown={(e) => e.stopPropagation()}
     >
-      <div
-        className={`fluent-dialog migration-dialog${tab === 'onenote-cloud' && isSignedIn && !cloudReport ? ' is-tall' : ''}`}
-        role="dialog"
-        aria-modal="true"
-        aria-label="数据迁移中心"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="dialog-head">
-          <h2>数据迁移中心</h2>
+      <header className="migration-page-topbar">
+        <div className="migration-page-topbar-left">
           <button
             type="button"
-            className="icon-btn xs"
-            aria-label="关闭"
+            className="migration-back-btn"
             disabled={busy}
-            onClick={() => {
-              catalogAbortRef.current?.abort();
-              onClose();
-            }}
+            onClick={handleSafeClose}
           >
-            <FluentIcon icon={Dismiss24Regular} size={15} />
+            <FluentIcon icon={ArrowLeft24Regular} size={15} />
+            返回
           </button>
+          <h2 className="migration-page-title">数据迁移中心</h2>
         </div>
+        <div className="migration-page-topbar-right">
+          <span className="migration-esc-hint">{busy ? '正在导入，可点击下方「停止导入」' : 'Esc 返回'}</span>
+        </div>
+      </header>
 
-        <div className="migration-tabs" role="tablist" aria-label="迁移来源">
+      <div className="migration-tabs" role="tablist" aria-label="迁移来源">
+        <div className="migration-tabs-inner">
           <button
             type="button"
             role="tab"
@@ -647,7 +651,6 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
           >
             <FluentIcon icon={Cloud24Regular} size={15} />
             <span>OneNote 云端账号</span>
-            <span className="migration-tab-rec">推荐</span>
           </button>
           <button
             type="button"
@@ -672,8 +675,10 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
             <span>通用文件夹 / ZIP</span>
           </button>
         </div>
+      </div>
 
-        <div className="migration-body">
+      <div className="migration-body">
+        <div className="migration-body-inner">
           <input
             ref={genericFolderRef}
             type="file"
@@ -944,7 +949,7 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
                       <span>记住微软登录态（使用系统安全凭据库加密保存，便于分批迁移）</span>
                     </label>
                     <p className="setting-note" style={{ margin: 0, lineHeight: 1.55 }}>
-                      推荐方式：通过微软官方接口直连读取，可高保真还原富文本排版、表格、图片、标记与原始创建时间；支持个人微软账号（Outlook / Hotmail / Live）与组织账号，仅申请只读权限 <code>Notes.Read</code>，绝不修改任何云端内容。
+                      通过微软官方接口直连读取，可高保真还原富文本排版、表格、图片、标记与原始创建时间（不含手写笔迹；如需导入手写笔记或超大图文分节，可切换至「OneNote 离线文件」）。支持个人微软账号（Outlook / Hotmail / Live）与组织账号，仅申请只读权限 <code>Notes.Read</code>，绝不修改任何云端内容。
                     </p>
                     {(waitingCallback || authCallbackInput) && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1030,8 +1035,8 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
                     </div>
                   )}
                   <div className="migration-tip-inline">
-                    提示：受密码保护的 OneNote 分区会被微软接口自动隐藏或跳过；如需迁移，请先在 OneNote 中暂时解除密码，导入后再用星月笔记自带的分区加密重新上锁。<br />
-                    建议：像「网页收藏 / 网页剪辑」这类包含大量高清图的分节，容易触发微软接口限流（HTTP 429）且耗时较长，建议改用「OneNote 离线文件」导入、先跳过，或单独分批导入；新收藏网页推荐直接使用星月网页剪辑插件。
+                    提示：云端直导<strong>不支持导入 OneNote 手写笔迹</strong>，且受密码保护的分区会被微软接口自动隐藏或跳过（加密分区需先在 OneNote 中解除密码）。<br />
+                    建议：含手写笔迹的分节，或「网页收藏 / 网页剪辑」等包含大量高清图、易触发微软限流（HTTP 429）的分节，建议改用「OneNote 离线文件」导入（支持手写笔迹且无限流），或先跳过、单独分批导入；新收藏网页推荐直接使用星月网页剪辑插件。
                   </div>
                   <div className="migration-section-scroll">
                     {(() => {
@@ -1423,14 +1428,16 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
             </div>
           )}
         </div>
+      </div>
 
-        <div className="migration-foot">
+      <footer className="migration-foot">
+        <div className="migration-foot-inner">
           <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
             所有导入仅在本地执行，绝不修改源文件夹或云端原笔记。
           </span>
           <div className="migration-actions">
-            <button type="button" className="btn" disabled={busy || catalogLoading} onClick={onClose}>
-              {obsidianReport || cloudReport || offlineReport || genericReport ? '关闭' : '取消'}
+            <button type="button" className="btn" disabled={busy} onClick={handleSafeClose}>
+              {obsidianReport || cloudReport || offlineReport || genericReport ? '完成返回' : '返回'}
             </button>
             {busy && importAbortRef.current && (
               <button type="button" className="btn" onClick={handleCancelCloudImport}>
@@ -1464,7 +1471,7 @@ export function MigrationCenterModal({ initialTab = 'obsidian', onClose }: Migra
             )}
           </div>
         </div>
-      </div>
+      </footer>
     </div>,
     document.body,
   );

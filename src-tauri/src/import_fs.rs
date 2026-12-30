@@ -914,11 +914,16 @@ fn should_strip_binary_header_on_redirect(name: &str) -> bool {
 
 /// Custom DNS resolver pinned into the pooled `reqwest::Client` so every TCP connection
 /// uses the exact `SocketAddr`s that passed SSRF/private-IP verification (zero DNS Rebinding TOCTOU).
-struct SafeDnsResolver;
+/// Explicitly allows the user's configured local proxy hostname (e.g. `localhost:7890`) while
+/// target URLs themselves are still strictly validated against private/loopback addresses.
+struct SafeDnsResolver {
+    allowed_proxy_hosts: std::collections::HashSet<String>,
+}
 
 impl reqwest::dns::Resolve for SafeDnsResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let host = name.as_str().to_string();
+        let is_configured_proxy = self.allowed_proxy_hosts.contains(&host.to_ascii_lowercase());
         Box::pin(async move {
             let addrs: Vec<std::net::SocketAddr> = tauri::async_runtime::spawn_blocking(move || {
                 use std::net::ToSocketAddrs;
@@ -938,7 +943,7 @@ impl reqwest::dns::Resolve for SafeDnsResolver {
                 ));
                 return Err(err);
             }
-            if addrs.iter().any(|addr| is_blocked_ip(addr.ip())) {
+            if !is_configured_proxy && addrs.iter().any(|addr| is_blocked_ip(addr.ip())) {
                 let err: Box<dyn std::error::Error + Send + Sync> = Box::new(std::io::Error::new(
                     std::io::ErrorKind::PermissionDenied,
                     "已阻止访问解析至本地或内网的资源地址",
@@ -951,20 +956,10 @@ impl reqwest::dns::Resolve for SafeDnsResolver {
     }
 }
 
-fn shared_safe_http_client() -> Result<&'static reqwest::Client, String> {
-    static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(45))
-                .pool_max_idle_per_host(8)
-                .redirect(reqwest::redirect::Policy::none())
-                .dns_resolver(std::sync::Arc::new(SafeDnsResolver))
-                .build()
-                .map_err(|e| format!("初始化网络客户端失败：{e}"))
-        })
-        .as_ref()
-        .map_err(|e| e.clone())
+fn shared_safe_http_client() -> Result<reqwest::Client, String> {
+    crate::net_proxy::shared_http_client_with_dns(45, |allowed_proxy_hosts| SafeDnsResolver {
+        allowed_proxy_hosts,
+    })
 }
 
 #[derive(Serialize)]

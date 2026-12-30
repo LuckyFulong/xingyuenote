@@ -1723,6 +1723,9 @@ export function SettingsDialog() {
                         <p className="setting-note" style={{ margin: 0 }}>
                           支持单文件快捷建页（<code>.md / .docx / .html / .txt</code>），或通过「数据迁移中心」一键迁入 Obsidian 仓库、OneNote 云端 / 离线 <code>.one</code> 文件以及通用本地文档文件夹 / ZIP（兼容 Notion / Typora 导出包与星月笔记备份）。
                         </p>
+                        <p className="setting-note" style={{ margin: 0 }}>
+                          OneNote 迁移说明：<strong>云端直导</strong>对富文本、表格与图文排版还原度更高，但<strong>不支持导入手写笔迹</strong>且大图分节易触发微软接口限流；<strong>离线 <code>.one</code> / <code>.onepkg</code></strong> 完全本地高速解析、无限流，且<strong>支持导入手写笔迹（转为高清矢量图）</strong>，可按笔记类型搭配使用。
+                        </p>
                         <div className="button-row" style={{ flexWrap: 'wrap' }}>
                           <button
                             type="button"

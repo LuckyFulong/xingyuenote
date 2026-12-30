@@ -16,6 +16,7 @@ mod clipper_server;
 mod import_fs;
 mod lan_sync;
 mod local_sync;
+mod net_proxy;
 mod ocr;
 mod oauth_loopback;
 mod onenote_offline;
@@ -372,7 +373,7 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn webdav_request(
-    state: State<'_, DesktopIntegrationState>,
+    _state: State<'_, DesktopIntegrationState>,
     url: String,
     method: String,
     headers: HashMap<String, String>,
@@ -390,7 +391,7 @@ async fn webdav_request(
     let parsed_method = reqwest::Method::from_bytes(upper_method.as_bytes())
         .map_err(|_| "无效的 HTTP 方法".to_string())?;
 
-    let client = &state.http_client;
+    let client = net_proxy::shared_http_client(REQUEST_TIMEOUT_SECS);
 
     let mut current_url = initial_url;
     let mut current_method = parsed_method;
@@ -475,7 +476,7 @@ struct BinaryTransferResult {
 #[tauri::command]
 async fn webdav_upload_file(
     app: AppHandle,
-    state: State<'_, DesktopIntegrationState>,
+    _state: State<'_, DesktopIntegrationState>,
     url: String,
     method: Option<String>,
     headers: HashMap<String, String>,
@@ -501,7 +502,7 @@ async fn webdav_upload_file(
     }
     let byte_len = payload.len() as u64;
 
-    let client = &state.http_client;
+    let client = net_proxy::shared_http_client(REQUEST_TIMEOUT_SECS);
     let mut current_url = initial_url;
     let mut hops = 0usize;
     let res = loop {
@@ -546,7 +547,7 @@ async fn webdav_upload_file(
 #[tauri::command]
 async fn webdav_download_file(
     app: AppHandle,
-    state: State<'_, DesktopIntegrationState>,
+    _state: State<'_, DesktopIntegrationState>,
     url: String,
     headers: HashMap<String, String>,
     sha256: String,
@@ -557,7 +558,7 @@ async fn webdav_download_file(
     let initial_host = initial_url.host_str().unwrap_or("").to_string();
     let initial_origin = origin_tuple(&initial_url);
 
-    let client = &state.http_client;
+    let client = net_proxy::shared_http_client(REQUEST_TIMEOUT_SECS);
     let mut current_url = initial_url;
     let mut hops = 0usize;
     let res = loop {
@@ -1222,20 +1223,20 @@ fn read_local_clipboard_image(url_or_path: String) -> Result<NativeImagePayload,
 #[tauri::command]
 async fn fetch_remote_image(
     url: String,
-    state: State<'_, DesktopIntegrationState>,
+    _state: State<'_, DesktopIntegrationState>,
 ) -> Result<NativeImagePayload, String> {
     const MAX_REMOTE_IMAGE_BYTES: usize = 15 * 1024 * 1024;
     let initial = validate_target_url(&url, false, false, "")?;
     let initial_was_https = initial.scheme().eq_ignore_ascii_case("https");
     let initial_host = initial.host_str().unwrap_or("").to_string();
+    let client = net_proxy::shared_http_client(REQUEST_TIMEOUT_SECS);
     let mut current = initial;
     let mut response = None;
     for hop in 0..=MAX_REDIRECTS {
         if hop > 0 {
             current = validate_target_url(current.as_str(), true, initial_was_https, &initial_host)?;
         }
-        let req = state
-            .http_client
+        let req = client
             .get(current.clone())
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
             .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
@@ -1297,7 +1298,6 @@ struct DesktopIntegrationState {
     suppress_initial_show: AtomicBool,
     clipper: Arc<ClipperBridgeState>,
     lan_sync: Arc<LanSyncState>,
-    http_client: reqwest::Client,
 }
 
 const AUTOSTART_ARG: &str = "--autostart";
@@ -1311,11 +1311,6 @@ fn is_silent_autostart_args(args: &[String], has_open_files: bool) -> bool {
 
 impl Default for DesktopIntegrationState {
     fn default() -> Self {
-        let http_client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             listener_ready: Mutex::new(false),
             pending_actions: Mutex::new(VecDeque::new()),
@@ -1324,7 +1319,6 @@ impl Default for DesktopIntegrationState {
             suppress_initial_show: AtomicBool::new(false),
             clipper: Arc::new(ClipperBridgeState::default()),
             lan_sync: Arc::new(LanSyncState::default()),
-            http_client,
         }
     }
 }

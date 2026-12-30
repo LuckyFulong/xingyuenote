@@ -1405,15 +1405,29 @@ async function populateOneNotePageFromHtml(params: {
         }
         const downloaded = await downloadGraphBinary(imgRef.url, tokenRef, imgRef.fallbackUrl, true, signal, onSubProgress);
         if (downloaded.blob) {
-          const ext = inferImageExt(downloaded.blob.type || imgRef.mime);
-          const asset = await createAsset(
-            downloaded.blob,
-            `onenote-${imgRef.alt.slice(0, 24) || 'img'}.${ext}`,
-            { targetPageId: pageId },
-          );
-          return { imgRef, assetId: asset.id, reason: undefined };
+          try {
+            const ext = inferImageExt(downloaded.blob.type || imgRef.mime);
+            const asset = await createAsset(
+              downloaded.blob,
+              `onenote-${imgRef.alt.slice(0, 24) || 'img'}.${ext}`,
+              { targetPageId: pageId },
+            );
+            return { imgRef, assetId: asset.id, reason: undefined };
+          } catch (err) {
+            return {
+              imgRef,
+              assetId: null as string | null,
+              reason: err instanceof Error ? err.message : '图片解码或保存失败',
+            };
+          }
         }
         return { imgRef, assetId: null as string | null, reason: downloaded.reason };
+      } catch (err) {
+        return {
+          imgRef,
+          assetId: null as string | null,
+          reason: err instanceof Error ? err.message : '图片处理失败',
+        };
       } finally {
         reportMediaTick();
       }
@@ -1469,15 +1483,21 @@ async function populateOneNotePageFromHtml(params: {
         }
         const downloaded = await downloadGraphBinary(att.url, tokenRef, undefined, false, signal, onSubProgress);
         if (downloaded.blob) {
-          const resolvedMime = att.mime || downloaded.blob.type || 'application/octet-stream';
-          const asset = await createFileAsset(downloaded.blob, att.name, resolvedMime, { targetPageId: pageId });
-          return {
-            att,
-            saved: { assetId: asset.id, size: asset.size ?? downloaded.blob.size, mime: resolvedMime },
-            reason: undefined,
-          };
+          try {
+            const resolvedMime = att.mime || downloaded.blob.type || 'application/octet-stream';
+            const asset = await createFileAsset(downloaded.blob, att.name, resolvedMime, { targetPageId: pageId });
+            return {
+              att,
+              saved: { assetId: asset.id, size: asset.size ?? downloaded.blob.size, mime: resolvedMime },
+              reason: undefined,
+            };
+          } catch (err) {
+            return { att, saved: null, reason: err instanceof Error ? err.message : '附件保存失败' };
+          }
         }
         return { att, saved: null, reason: downloaded.reason };
+      } catch (err) {
+        return { att, saved: null, reason: err instanceof Error ? err.message : '附件处理失败' };
       } finally {
         reportMediaTick();
       }
@@ -1596,15 +1616,21 @@ async function populateOneNotePageFromHtml(params: {
       }
       const downloaded = await downloadGraphBinary(att.url, tokenRef, undefined, false, signal, onSubProgress);
       if (downloaded.blob) {
-        const resolvedMime = att.mime || downloaded.blob.type || 'application/octet-stream';
-        const asset = await createFileAsset(downloaded.blob, att.name, resolvedMime, { targetPageId: pageId });
-        return {
-          att,
-          saved: { assetId: asset.id, size: asset.size ?? downloaded.blob.size, mime: resolvedMime },
-          reason: undefined,
-        };
+        try {
+          const resolvedMime = att.mime || downloaded.blob.type || 'application/octet-stream';
+          const asset = await createFileAsset(downloaded.blob, att.name, resolvedMime, { targetPageId: pageId });
+          return {
+            att,
+            saved: { assetId: asset.id, size: asset.size ?? downloaded.blob.size, mime: resolvedMime },
+            reason: undefined,
+          };
+        } catch (err) {
+          return { att, saved: null, reason: err instanceof Error ? err.message : '附件保存失败' };
+        }
       }
       return { att, saved: null, reason: downloaded.reason };
+    } catch (err) {
+      return { att, saved: null, reason: err instanceof Error ? err.message : '附件处理失败' };
     } finally {
       reportMediaTick();
     }
@@ -1999,29 +2025,48 @@ export async function importOneNoteCloudSections(
             }
           }
 
-          const populated = await populateOneNotePageFromHtml({
-            pageId,
-            pageTitle: item.meta.title,
-            rawHtml: item.rawHtml,
-            tokenRef,
-            signal,
-            batch,
-            pageHasLock: secHasLock,
-            onSubProgress: (phase) => {
-              onProgress?.({
-                current: donePages,
-                total: totalWork,
-                phase,
-                detail: `${section.label} / ${item.meta.title}`,
-              });
-            },
-          });
-          importedMedia += populated.mediaCount;
-          importedAttachments += populated.attachmentCount;
-          warnings.push(...populated.warnings);
-          failedItems.push(...populated.failedItems);
-          if (targetNotebookId) {
-            importedIds.add(item.meta.id);
+          try {
+            const populated = await populateOneNotePageFromHtml({
+              pageId,
+              pageTitle: item.meta.title,
+              rawHtml: item.rawHtml,
+              tokenRef,
+              signal,
+              batch,
+              pageHasLock: secHasLock,
+              onSubProgress: (phase) => {
+                onProgress?.({
+                  current: donePages,
+                  total: totalWork,
+                  phase,
+                  detail: `${section.label} / ${item.meta.title}`,
+                });
+              },
+            });
+            importedMedia += populated.mediaCount;
+            importedAttachments += populated.attachmentCount;
+            warnings.push(...populated.warnings);
+            failedItems.push(...populated.failedItems);
+            if (targetNotebookId) {
+              importedIds.add(item.meta.id);
+            }
+          } catch (err) {
+            if (signal?.aborted) {
+              cancelled = true;
+              break;
+            }
+            const reason = err instanceof Error ? err.message : String(err);
+            const placeholderBlk = createImportTextBlock(pageId, 48, 36, ONENOTE_FAILED_PAGE_PLACEHOLDER_HTML, 1);
+            batch.addBlock(placeholderBlk);
+            failedItems.push({
+              kind: 'page',
+              remotePageId: item.meta.id,
+              localPageId: pageId,
+              placeholderBlockId: placeholderBlk.id,
+              pageTitle: item.meta.title,
+              reason,
+            });
+            warnings.push(`页面「${item.meta.title}」导入解析失败（已跳过继续其余页面）：${reason}`);
           }
           await batch.maybeFlush();
         }
@@ -2155,24 +2200,30 @@ export async function retryOneNoteFailedItems(
     if (item.kind === 'image') {
       const downloaded = await downloadGraphBinary(item.url, tokenRef, item.fallbackUrl, true, signal, reportRetrySub);
       if (downloaded.blob) {
-        const ext = inferImageExt(downloaded.blob.type || item.mime);
-        const asset = await createAsset(
-          downloaded.blob,
-          `onenote-${item.alt.slice(0, 24) || 'img'}.${ext}`,
-          { targetPageId: item.localPageId },
-        );
-        const blk = useStore.getState().blocks.find((b) => b.id === item.blockId && b.type === 'text');
-        if (blk && blk.type === 'text') {
-          const imgTag = buildInlineImgTag(asset.id, item.alt, item.width);
-          const spanRe = new RegExp(`<span[^>]*>\\s*${escapeRegExp(item.placeholderMarker)}\\s*<\\/span>`, 'i');
-          const nextHtml = spanRe.test(blk.html)
-            ? blk.html.replace(spanRe, () => imgTag)
-            : blk.html.replace(item.placeholderMarker, () => imgTag);
-          useStore.getState().updateBlock(blk.id, { html: sanitizeHtml(nextHtml) }, { history: false });
-          recoveredMedia += 1;
-        } else {
-          remainingFailed.push({ ...item, reason: '目标文本块不存在或已删除' });
-          warnings.push(`图片重下成功但原段落已不存在（页面：${item.pageTitle}）`);
+        try {
+          const ext = inferImageExt(downloaded.blob.type || item.mime);
+          const asset = await createAsset(
+            downloaded.blob,
+            `onenote-${item.alt.slice(0, 24) || 'img'}.${ext}`,
+            { targetPageId: item.localPageId },
+          );
+          const blk = useStore.getState().blocks.find((b) => b.id === item.blockId && b.type === 'text');
+          if (blk && blk.type === 'text') {
+            const imgTag = buildInlineImgTag(asset.id, item.alt, item.width);
+            const spanRe = new RegExp(`<span[^>]*>\\s*${escapeRegExp(item.placeholderMarker)}\\s*<\\/span>`, 'i');
+            const nextHtml = spanRe.test(blk.html)
+              ? blk.html.replace(spanRe, () => imgTag)
+              : blk.html.replace(item.placeholderMarker, () => imgTag);
+            useStore.getState().updateBlock(blk.id, { html: sanitizeHtml(nextHtml) }, { history: false });
+            recoveredMedia += 1;
+          } else {
+            remainingFailed.push({ ...item, reason: '目标文本块不存在或已删除' });
+            warnings.push(`图片重下成功但原段落已不存在（页面：${item.pageTitle}）`);
+          }
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : '图片无法解码';
+          remainingFailed.push({ ...item, reason });
+          warnings.push(`图片无法解码（页面：${item.pageTitle}，${reason}）`);
         }
       } else {
         remainingFailed.push({ ...item, reason: downloaded.reason });
