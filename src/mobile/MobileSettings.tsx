@@ -263,7 +263,19 @@ function MobileSettingsScreen({ onClose }: Pick<MobileSettingsProps, 'onClose'>)
       await store.importJSON(raw, prepared, (p) => {
         setImportProgress({ label: p.label, percent: p.percent });
       });
+      const isLargeBackup = raw.length >= 16 * 1024 * 1024 || prepared.assets.length >= 30;
       if (rootRef.current) onClose();
+      if (isLargeBackup) {
+        try {
+          sessionStorage.setItem('xingyuenote.postImportToast', '大型备份导入完成，已自动刷新并释放内存');
+        } catch {
+          /* ignore */
+        }
+        notify('大型备份导入完成，正在自动刷新工作区以释放内存…');
+        window.setTimeout(() => {
+          window.location.reload();
+        }, 300);
+      }
     } finally {
       setImportProgress(null);
     }

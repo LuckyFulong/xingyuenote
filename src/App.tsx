@@ -168,6 +168,15 @@ export default function App() {
 
   useEffect(() => {
     if (!ready) return;
+    try {
+      const postImportMsg = sessionStorage.getItem('xingyuenote.postImportToast');
+      if (postImportMsg) {
+        sessionStorage.removeItem('xingyuenote.postImportToast');
+        useStore.getState().notify(postImportMsg);
+      }
+    } catch {
+      /* ignore */
+    }
     const navigateFromHash = () => {
       const parsed = parseInternalLinkHref(window.location.hash);
       if (!parsed) return;

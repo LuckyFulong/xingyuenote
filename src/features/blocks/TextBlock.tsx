@@ -9,7 +9,7 @@ import { extractSourceUrlFromHtml, normalizePastedSourceUrl, stripClipboardHtmlH
 import { applySlashCommand, filterSlashCommands, insertTimestampAtCaret, tryApplyMarkdownEnterRule, tryApplyMarkdownSpaceRule, tryAutoLinkBeforeCaret } from '../../inputRules';
 import { buildInternalLinkHref, externalHref, isDangerousLocalExecutable, isLinkClickSuppressedBySelection, makeExternalLink, normalizeLocalPathToFileUrl, refreshLinkStyles, resolveInternalLinkTarget, scrollToInternalAnchor } from '../../links';
 import { isLocalFileUrl, isTauriRuntime, openExternalUrl, readNativeClipboardPayload, readNativeClipboardSourceUrl } from '../../platform';
-import { createAsset, acquireAssetUrl, copyImageAssetToClipboard, peekCachedAssetUrl, releaseAssetUrl, imageBlobFromClipboard } from '../../assets';
+import { createAsset, acquireAssetPreviewUrl, copyImageAssetToClipboard, peekCachedAssetPreviewUrl, releaseAssetPreviewUrl, imageBlobFromClipboard } from '../../assets';
 import { fetchImageBlobForPaste, resolveLocalImagesInPastedHtml } from '../../pastedImages';
 import { safeId } from '../../utils';
 import { deleteAsset } from '../../db';
@@ -687,7 +687,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     for (const oldId of Array.from(pinnedAssetsRef.current)) {
       if (!activeIds.has(oldId)) {
         pinnedAssetsRef.current.delete(oldId);
-        releaseAssetUrl(oldId);
+        releaseAssetPreviewUrl(oldId, 'canvas');
       }
     }
     return activeIds;
@@ -695,7 +695,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
 
   useEffect(() => {
     return () => {
-      for (const id of pinnedAssetsRef.current) releaseAssetUrl(id);
+      for (const id of pinnedAssetsRef.current) releaseAssetPreviewUrl(id, 'canvas');
       pinnedAssetsRef.current.clear();
     };
   }, []);
@@ -706,19 +706,19 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     el.querySelectorAll<HTMLImageElement>('img[data-asset-id]').forEach((img) => {
       const id = img.dataset.assetId;
       if (!id) return;
-      const cachedUrl = peekCachedAssetUrl(id);
+      const cachedUrl = peekCachedAssetPreviewUrl(id, 'canvas');
       if (cachedUrl && img.getAttribute('src') !== cachedUrl) {
         img.src = cachedUrl;
       }
       const shouldAcquire = !pinnedAssetsRef.current.has(id);
       if (shouldAcquire) pinnedAssetsRef.current.add(id);
-      void acquireAssetUrl(id).then((url) => {
-        if (!shouldAcquire) releaseAssetUrl(id);
+      void acquireAssetPreviewUrl(id, 'canvas').then((url) => {
+        if (!shouldAcquire) releaseAssetPreviewUrl(id, 'canvas');
         if (url && img.isConnected && img.dataset.assetId === id) {
           if (img.getAttribute('src') !== url) img.src = url;
         } else if (shouldAcquire && !img.isConnected) {
           pinnedAssetsRef.current.delete(id);
-          releaseAssetUrl(id);
+          releaseAssetPreviewUrl(id, 'canvas');
         }
       });
     });
@@ -1352,9 +1352,9 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
       pastingCountRef.current += 1;
       try {
         const asset = await createAsset(file, file.name);
-        const url = await acquireAssetUrl(asset.id);
+        const url = await acquireAssetPreviewUrl(asset.id, 'canvas');
         const discardAsset = async () => {
-          if (url) releaseAssetUrl(asset.id);
+          if (url) releaseAssetPreviewUrl(asset.id, 'canvas');
           try { await deleteAsset(asset.id); } catch { /* CAS/reference guard may reject cleanup; never hide the insertion outcome. */ }
         };
         if (!url || !el.isConnected || !ref.current) {
@@ -1559,7 +1559,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
         if (!blob || !blob.type.startsWith('image/')) { if (isRemote) markMissing(img); continue; }
         const asset = await createAsset(blob, 'pasted-image');
         img.dataset.assetId = asset.id;
-        const url = await acquireAssetUrl(asset.id);
+        const url = await acquireAssetPreviewUrl(asset.id, 'canvas');
         if (url) {
           pinnedAssetsRef.current.add(asset.id);
           img.src = url;

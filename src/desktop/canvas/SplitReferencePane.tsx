@@ -6,7 +6,7 @@ import {
   Open24Regular,
 } from '@fluentui/react-icons';
 import { FluentIcon } from '../../shared/ui/FluentIcon';
-import { getAssetUrl } from '../../assets';
+import { acquireAssetPreviewUrl, releaseAssetPreviewUrl } from '../../assets';
 import { sanitizeHtml } from '../../editor';
 import { externalHref, resolveInternalLinkTarget, scrollToInternalAnchor } from '../../links';
 import { openExternalUrl } from '../../platform';
@@ -21,10 +21,21 @@ function SplitImagePreview({ assetId, caption }: { assetId: string; caption?: st
   const openLightbox = useStore((s) => s.openLightbox);
   useEffect(() => {
     let active = true;
-    void getAssetUrl(assetId).then((url) => {
-      if (active) setSrc(url);
+    let acquired = false;
+    void acquireAssetPreviewUrl(assetId, 'canvas').then((url) => {
+      if (!active) {
+        if (url) releaseAssetPreviewUrl(assetId, 'canvas');
+        return;
+      }
+      if (url) {
+        acquired = true;
+        setSrc(url);
+      }
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (acquired) releaseAssetPreviewUrl(assetId, 'canvas');
+    };
   }, [assetId]);
   if (!src) return <div className="split-img-placeholder">图片加载中…</div>;
   return (

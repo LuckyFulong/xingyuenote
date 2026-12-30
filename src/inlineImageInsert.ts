@@ -1,4 +1,4 @@
-import { acquireAssetUrl, createAsset, releaseAssetUrl } from './assets';
+import { acquireAssetPreviewUrl, createAsset, releaseAssetPreviewUrl } from './assets';
 import { deleteAsset } from './db';
 import { useStore } from './store';
 
@@ -46,13 +46,15 @@ export async function insertInlineImageDesktop(
   try {
     const asset = await createAsset(file, file.name || 'image.png');
     assetId = asset.id;
-    const url = await acquireAssetUrl(asset.id);
+    const url = await acquireAssetPreviewUrl(asset.id, 'canvas');
     if (!url) {
       await deleteAsset(asset.id).catch(() => {});
       return false;
     }
     acquired = true;
-    const { width } = await measureBlobSize(url);
+    const width = asset.naturalWidth > 0
+      ? Math.min(480, Math.max(80, asset.naturalWidth))
+      : (await measureBlobSize(url)).width;
     const html = `<p><img data-asset-id="${asset.id}" src="${url}" width="${width}" style="width:${width}px;height:auto" alt=""></p>`;
     const pageBlocks = useStore.getState().blocks.filter((b) => b.pageId === pageId);
     let targetX = x;
@@ -65,15 +67,18 @@ export async function insertInlineImageDesktop(
     }
     const blockId = useStore.getState().addTextBlock(pageId, targetX, targetY, html, { focus: false, width: Math.max(320, width + 32) });
     if (!blockId) {
-      releaseAssetUrl(asset.id);
+      releaseAssetPreviewUrl(asset.id, 'canvas');
       acquired = false;
       await deleteAsset(asset.id).catch(() => {});
       return false;
     }
+    // TextBlock.hydrateImages pins the preview URL once mounted; release our temporary ref.
+    releaseAssetPreviewUrl(asset.id, 'canvas');
+    acquired = false;
     useStore.getState().notify('图片已插入文本框（点击可缩放或旋转）');
     return true;
   } catch (error) {
-    if (acquired && assetId) releaseAssetUrl(assetId);
+    if (acquired && assetId) releaseAssetPreviewUrl(assetId, 'canvas');
     if (assetId) await deleteAsset(assetId).catch(() => {});
     useStore.getState().notify(error instanceof Error ? error.message : '插入图片失败');
     return false;

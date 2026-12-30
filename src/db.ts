@@ -22,6 +22,7 @@ import {
   type PageTemplate,
 } from './pageTemplates.ts';
 import { deleteVaultAttachment, extractExtFromName } from './attachmentVault.ts';
+import { clearPersistentPreviewCache, deletePersistentPreviewForSha256 } from './imagePreviewCache.ts';
 import {
   createSqliteBackedIDB,
   hasNativeSqlite,
@@ -1143,6 +1144,7 @@ export async function cleanupOrphanAssets(): Promise<number> {
   }));
   for (const item of fsFilesToDelete) {
     await deleteVaultAttachment(item.sha256, item.ext).catch(() => {});
+    await deletePersistentPreviewForSha256(item.sha256).catch(() => {});
   }
   return removed;
 }
@@ -1180,6 +1182,7 @@ export async function deleteAsset(id: string): Promise<void> {
   if (fsToDelete) {
     const target = fsToDelete as { sha256: string; ext: string };
     await deleteVaultAttachment(target.sha256, target.ext).catch(() => {});
+    await deletePersistentPreviewForSha256(target.sha256).catch(() => {});
   }
 }
 
@@ -1631,6 +1634,7 @@ export async function wipeAllLocalData(freshSnapshot: Snapshot): Promise<void> {
   for (const item of fsFilesToDelete.values()) {
     await deleteVaultAttachment(item.sha256, item.ext).catch(() => {});
   }
+  await clearPersistentPreviewCache().catch(() => {});
   if (isUsingNativeSqlite() && typeof indexedDB !== 'undefined') {
     try {
       await new Promise<void>((resolve) => {

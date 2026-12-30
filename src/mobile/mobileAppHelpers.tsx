@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { acquireAssetUrl, releaseAssetUrl } from '../assets';
+import { acquireAssetPreviewUrl, releaseAssetPreviewUrl } from '../assets';
 import { htmlToText } from '../editor';
 import { strokesBoundingBox } from '../inkGeometry';
 import { isPageLocked } from '../security';
@@ -153,9 +153,9 @@ export function MobileImageThumb({ assetId }: { assetId: string }) {
     if (!visible) return;
     let alive = true;
     let acquired = false;
-    void acquireAssetUrl(assetId).then((resolved) => {
+    void acquireAssetPreviewUrl(assetId, 'thumb').then((resolved) => {
       if (!alive) {
-        if (resolved) releaseAssetUrl(assetId);
+        if (resolved) releaseAssetPreviewUrl(assetId, 'thumb');
         return;
       }
       if (resolved) acquired = true;
@@ -163,7 +163,7 @@ export function MobileImageThumb({ assetId }: { assetId: string }) {
     });
     return () => {
       alive = false;
-      if (acquired) releaseAssetUrl(assetId);
+      if (acquired) releaseAssetPreviewUrl(assetId, 'thumb');
     };
   }, [assetId, visible]);
 

@@ -36,6 +36,7 @@ const unitTests = [
   'src/markdownImport.test.ts',
   'src/obsidianImport.test.ts',
   'src/onenoteImport.test.ts',
+  'src/imagePreviewCache.test.ts',
   'src/inkGeometry.test.ts',
   'src/mobile/mobileInkGeometry.test.ts',
   'src/lanCrypto.test.ts',

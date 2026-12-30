@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Copy24Regular, Dismiss24Regular, DocumentAdd24Regular, Edit24Regular, ImageOff24Regular, ScanText24Regular } from '@fluentui/react-icons';
 import { FluentIcon } from '../../shared/ui/FluentIcon';
 import { useStore } from '../../store';
-import { acquireAssetUrl, cropStyle, imageHeight, releaseAssetUrl, resolveAssetBlob } from '../../assets';
+import { acquireAssetPreviewUrl, cropStyle, imageHeight, releaseAssetPreviewUrl, resolveAssetBlob } from '../../assets';
 import { getAsset } from '../../db';
 import { matchOcrBoxes, ocrEngineDisplayName, ocrTextToHtml, recognizeImageBlob } from '../ocr/imageOcr';
 import type { Block } from '../../types';
@@ -58,9 +58,9 @@ export function ImageBlock({ block, mobile = false, showCrop = true, selected = 
     let alive = true;
     let acquired = false;
     setFailed(false);
-    void acquireAssetUrl(assetId).then((result) => {
+    void acquireAssetPreviewUrl(assetId, 'canvas').then((result) => {
       if (!alive) {
-        if (result) releaseAssetUrl(assetId);
+        if (result) releaseAssetPreviewUrl(assetId, 'canvas');
         return;
       }
       if (result) {
@@ -72,7 +72,7 @@ export function ImageBlock({ block, mobile = false, showCrop = true, selected = 
     });
     return () => {
       alive = false;
-      if (acquired) releaseAssetUrl(assetId);
+      if (acquired) releaseAssetPreviewUrl(assetId, 'canvas');
     };
   }, [assetId]);
 

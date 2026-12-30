@@ -13,7 +13,7 @@ import {
 } from '@fluentui/react-icons';
 import { FluentIcon } from '../shared/ui/FluentIcon';
 import { useStore } from '../store';
-import { acquireAssetUrl, formatFileSize, releaseAssetUrl } from '../assets';
+import { acquireAssetPreviewUrl, formatFileSize, releaseAssetPreviewUrl } from '../assets';
 import { htmlToText, sanitizeHtml } from '../editor';
 import { renderInkStrokeElement } from '../features/blocks/InkBlock';
 import { confirmDialog } from '../shared/ui/ConfirmDialog';
@@ -108,9 +108,9 @@ export function useHistoryAssetImages(rootRef: RefObject<HTMLElement | null>, re
       if (image.dataset.assetId) ids.add(image.dataset.assetId);
     });
     for (const id of ids) {
-      void acquireAssetUrl(id).then((url) => {
+      void acquireAssetPreviewUrl(id, 'canvas').then((url) => {
         if (!alive) {
-          if (url) releaseAssetUrl(id);
+          if (url) releaseAssetPreviewUrl(id, 'canvas');
           return;
         }
         if (!url) return;
@@ -122,7 +122,7 @@ export function useHistoryAssetImages(rootRef: RefObject<HTMLElement | null>, re
     }
     return () => {
       alive = false;
-      for (const id of acquired) releaseAssetUrl(id);
+      for (const id of acquired) releaseAssetPreviewUrl(id, 'canvas');
     };
   }, [rootRef, revisionId, diffMode]);
 }

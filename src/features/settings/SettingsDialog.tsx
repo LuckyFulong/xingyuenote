@@ -262,7 +262,7 @@ export function SettingsDialog() {
   const allPages = useStore((s) => s.pages);
   const allBlocks = useStore((s) => s.blocks);
 
-  const resourceCount = (() => {
+  const resourceCount = useMemo(() => {
     const ids = new Set<string>();
     for (const b of allBlocks) {
       if (b.image?.assetId) ids.add(b.image.assetId);
@@ -273,7 +273,7 @@ export function SettingsDialog() {
       }
     }
     return ids.size;
-  })();
+  }, [allBlocks]);
 
   const currentPage = useStore((s) => s.pages.find((p) => p.id === s.currentPageId));
   const currentSection = useStore((s) => s.sections.find((x) => x.id === s.currentSectionId));
@@ -474,10 +474,26 @@ export function SettingsDialog() {
         message: '导入会替换当前全部笔记（导入前会自动保存一份本地替换前归档）。确定继续吗？',
         confirmLabel: '确定导入',
       }))) return;
+      let importedAssetTotal = 0;
       await importJSON(text, undefined, (p) => {
+        if (p.phase === 'saving' && typeof p.total === 'number' && p.total > importedAssetTotal) {
+          importedAssetTotal = p.total;
+        }
         setImportProgress({ label: p.label, percent: p.percent });
       });
+      const isLargeBackup = text.length >= 16 * 1024 * 1024 || importedAssetTotal >= 30;
       toggleSettings(false);
+      if (isLargeBackup) {
+        try {
+          sessionStorage.setItem('xingyuenote.postImportToast', '大型备份导入完成，已自动刷新并释放内存');
+        } catch {
+          /* ignore */
+        }
+        notify('大型备份导入完成，正在自动刷新工作区以释放内存…');
+        window.setTimeout(() => {
+          window.location.reload();
+        }, 300);
+      }
     } catch (error) {
       notify(`导入失败：${(error as Error).message}`);
     } finally {

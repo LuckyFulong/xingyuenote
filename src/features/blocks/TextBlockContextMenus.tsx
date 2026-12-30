@@ -31,7 +31,7 @@ import { markdownToHtml } from '../../markdownImport';
 import { insertTimestampAtCaret } from '../../inputRules';
 import { externalHref } from '../../links';
 import { isLocalFileUrl, isTauriRuntime, openExternalUrl } from '../../platform';
-import { acquireAssetUrl, copyImageAssetToClipboard, createAsset, releaseAssetUrl, resolveAssetBlob } from '../../assets';
+import { acquireAssetPreviewUrl, copyImageAssetToClipboard, createAsset, releaseAssetPreviewUrl, resolveAssetBlob } from '../../assets';
 import { deleteAsset, getAsset } from '../../db';
 import { clearSelectionFormatting } from '../../tableCellFormatting';
 import { ocrEngineDisplayName, parseOcrBoxes, recognizeImageBlob, rotateOcrBoxes90Cw, serializeOcrBoxes } from '../ocr/imageOcr';
@@ -277,9 +277,23 @@ export function TextBlockContextMenus({
                 if (!img || !img.isConnected || !host) return;
                 void (async () => {
                   try {
-                    const nw = img.naturalWidth;
-                    const nh = img.naturalHeight;
+                    const prevAssetId = img.getAttribute('data-asset-id');
+                    let sourceBitmap: ImageBitmap | null = null;
+                    let nw = img.naturalWidth;
+                    let nh = img.naturalHeight;
+                    if (prevAssetId && typeof createImageBitmap === 'function') {
+                      const prevAsset = await getAsset(prevAssetId).catch(() => undefined);
+                      const prevBlob = await resolveAssetBlob(prevAsset).catch(() => null);
+                      if (prevBlob) {
+                        sourceBitmap = await createImageBitmap(prevBlob).catch(() => null);
+                        if (sourceBitmap) {
+                          nw = sourceBitmap.width;
+                          nh = sourceBitmap.height;
+                        }
+                      }
+                    }
                     if (!nw || !nh) {
+                      sourceBitmap?.close();
                       useStore.getState().notify('图片尚未加载完成，请稍后重试');
                       return;
                     }
@@ -287,18 +301,23 @@ export function TextBlockContextMenus({
                     canvas.width = nh;
                     canvas.height = nw;
                     const ctx = canvas.getContext('2d');
-                    if (!ctx) throw new Error('无法创建绘图上下文');
+                    if (!ctx) {
+                      sourceBitmap?.close();
+                      throw new Error('无法创建绘图上下文');
+                    }
                     ctx.translate(nh / 2, nw / 2);
                     ctx.rotate(Math.PI / 2);
-                    ctx.drawImage(img, -nw / 2, -nh / 2);
+                    ctx.drawImage(sourceBitmap ?? img, -nw / 2, -nh / 2);
+                    sourceBitmap?.close();
                     const blob = await new Promise<Blob | null>((resolve) =>
                       canvas.toBlob(resolve, 'image/png'),
                     );
+                    canvas.width = 0;
+                    canvas.height = 0;
                     if (!blob) throw new Error('生成旋转图片失败');
 
-                    const prevAssetId = img.getAttribute('data-asset-id');
                     const asset = await createAsset(blob, 'rotated-image.png');
-                    const url = await acquireAssetUrl(asset.id);
+                    const url = await acquireAssetPreviewUrl(asset.id, 'canvas');
                     if (!url) {
                       await deleteAsset(asset.id).catch(() => {});
                       throw new Error('读取旋转后图片失败');
@@ -328,7 +347,7 @@ export function TextBlockContextMenus({
                     }
 
                     if (prevAssetId && prevAssetId !== asset.id) {
-                      releaseAssetUrl(prevAssetId);
+                      releaseAssetPreviewUrl(prevAssetId, 'canvas');
                     }
 
                     lastWritten.current = serialize(host);

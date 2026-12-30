@@ -17,6 +17,16 @@ import {
 } from './security';
 import type { Asset, Block, EncryptedAssetEnvelope, ImageData } from './types';
 import { uid } from './utils';
+import {
+  clearPersistentPreviewCache,
+  computePreviewDimensions,
+  deletePersistentPreviewForSha256,
+  generatePreviewBlob,
+  readPersistentPreviewBlob,
+  writePersistentPreviewBlob,
+  type ImagePreviewVariant,
+} from './imagePreviewCache';
+export type { ImagePreviewVariant } from './imagePreviewCache';
 
 export interface ActiveAssetLockContext {
   lockTargetId: string;
@@ -34,6 +44,47 @@ const urlCache = new Map<string, string>();
 const pendingUrls = new Map<string, Promise<string | null>>();
 const pinnedCounts = new Map<string, number>();
 const MAX_CACHED_URLS = 60;
+
+const previewUrlCaches: Record<ImagePreviewVariant, Map<string, string>> = {
+  canvas: new Map(),
+  thumb: new Map(),
+};
+const pendingPreviewUrls: Record<ImagePreviewVariant, Map<string, Promise<string | null>>> = {
+  canvas: new Map(),
+  thumb: new Map(),
+};
+const pinnedPreviewCounts: Record<ImagePreviewVariant, Map<string, number>> = {
+  canvas: new Map(),
+  thumb: new Map(),
+};
+const MAX_CACHED_PREVIEW_URLS: Record<ImagePreviewVariant, number> = {
+  canvas: 80,
+  thumb: 140,
+};
+
+const MAX_PREVIEW_DECODE_CONCURRENCY = 3;
+let activePreviewDecodes = 0;
+const previewDecodeQueue: Array<() => void> = [];
+
+function acquirePreviewDecodeSlot(): Promise<void> {
+  if (activePreviewDecodes < MAX_PREVIEW_DECODE_CONCURRENCY) {
+    activePreviewDecodes += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    previewDecodeQueue.push(() => {
+      activePreviewDecodes += 1;
+      resolve();
+    });
+  });
+}
+
+function releasePreviewDecodeSlot(): void {
+  activePreviewDecodes = Math.max(0, activePreviewDecodes - 1);
+  const next = previewDecodeQueue.shift();
+  if (next) next();
+}
+
 let cacheEpoch = 0;
 
 function evictOverflowUrls() {
@@ -43,6 +94,19 @@ function evictOverflowUrls() {
     if ((pinnedCounts.get(id) ?? 0) > 0) continue;
     URL.revokeObjectURL(url);
     urlCache.delete(id);
+  }
+}
+
+function evictOverflowPreviewUrls(variant: ImagePreviewVariant) {
+  const cache = previewUrlCaches[variant];
+  const pins = pinnedPreviewCounts[variant];
+  const limit = MAX_CACHED_PREVIEW_URLS[variant];
+  if (cache.size <= limit) return;
+  for (const [id, url] of cache.entries()) {
+    if (cache.size <= limit) break;
+    if ((pins.get(id) ?? 0) > 0) continue;
+    URL.revokeObjectURL(url);
+    cache.delete(id);
   }
 }
 
@@ -120,6 +184,127 @@ export function peekCachedAssetUrl(assetId: string): string | null {
   return urlCache.get(assetId) ?? null;
 }
 
+export async function getAssetPreviewUrl(
+  assetId: string,
+  variant: ImagePreviewVariant = 'canvas',
+): Promise<string | null> {
+  const cache = previewUrlCaches[variant];
+  const cached = cache.get(assetId);
+  if (cached) {
+    cache.delete(assetId);
+    cache.set(assetId, cached);
+    return cached;
+  }
+  const pendingMap = pendingPreviewUrls[variant];
+  const existing = pendingMap.get(assetId);
+  if (existing) return existing;
+
+  const epoch = cacheEpoch;
+  const task = (async () => {
+    const asset = await db.getAsset(assetId);
+    if (!asset) return null;
+
+    const encrypted = isAssetEncrypted(asset);
+    const knownPlan = asset.naturalWidth > 0 && asset.naturalHeight > 0
+      ? computePreviewDimensions(
+          asset.naturalWidth,
+          asset.naturalHeight,
+          variant,
+          asset.mime,
+          asset.size ?? asset.blob?.size,
+        )
+      : null;
+
+    let previewBlob: Blob | null = null;
+    if (!encrypted && asset.sha256 && (!knownPlan || knownPlan.shouldResize)) {
+      previewBlob = await readPersistentPreviewBlob(asset.sha256, variant);
+    }
+
+    if (!previewBlob) {
+      if (knownPlan && !knownPlan.shouldResize) {
+        const originalBlob = await resolveAssetBlob(asset);
+        if (!originalBlob || (asset.storage === 'fs' && (asset.size ?? 0) > 0 && originalBlob.size === 0)) return null;
+        previewBlob = originalBlob;
+      } else {
+        await acquirePreviewDecodeSlot();
+        try {
+          if (epoch !== cacheEpoch) return null;
+          const originalBlob = await resolveAssetBlob(asset);
+          if (!originalBlob || (asset.storage === 'fs' && (asset.size ?? 0) > 0 && originalBlob.size === 0)) return null;
+          const generated = await generatePreviewBlob(
+            originalBlob,
+            asset.naturalWidth,
+            asset.naturalHeight,
+            variant,
+          );
+          if (generated) {
+            previewBlob = generated;
+            if (!encrypted && asset.sha256) {
+              void writePersistentPreviewBlob(asset.sha256, variant, generated);
+            }
+          } else {
+            previewBlob = originalBlob;
+          }
+        } finally {
+          releasePreviewDecodeSlot();
+        }
+      }
+    }
+
+    if (!previewBlob) return null;
+    const stillCached = cache.get(assetId);
+    if (stillCached) return stillCached;
+    const url = URL.createObjectURL(previewBlob);
+    if (epoch !== cacheEpoch) {
+      URL.revokeObjectURL(url);
+      return null;
+    }
+    cache.set(assetId, url);
+    evictOverflowPreviewUrls(variant);
+    return url;
+  })();
+
+  pendingMap.set(assetId, task);
+  try {
+    return await task;
+  } finally {
+    if (pendingMap.get(assetId) === task) pendingMap.delete(assetId);
+  }
+}
+
+export function peekCachedAssetPreviewUrl(
+  assetId: string,
+  variant: ImagePreviewVariant = 'canvas',
+): string | null {
+  return previewUrlCaches[variant].get(assetId) ?? null;
+}
+
+export async function acquireAssetPreviewUrl(
+  assetId: string,
+  variant: ImagePreviewVariant = 'canvas',
+): Promise<string | null> {
+  const url = await getAssetPreviewUrl(assetId, variant);
+  if (url) {
+    const pins = pinnedPreviewCounts[variant];
+    pins.set(assetId, (pins.get(assetId) ?? 0) + 1);
+  }
+  return url;
+}
+
+export function releaseAssetPreviewUrl(
+  assetId: string,
+  variant: ImagePreviewVariant = 'canvas',
+): void {
+  const pins = pinnedPreviewCounts[variant];
+  const count = pins.get(assetId) ?? 0;
+  if (count <= 1) {
+    pins.delete(assetId);
+    evictOverflowPreviewUrls(variant);
+  } else {
+    pins.set(assetId, count - 1);
+  }
+}
+
 export async function acquireAssetUrl(assetId: string): Promise<string | null> {
   const url = await getAssetUrl(assetId);
   if (url) pinnedCounts.set(assetId, (pinnedCounts.get(assetId) ?? 0) + 1);
@@ -143,6 +328,14 @@ export function forgetAssetUrl(assetId: string) {
     URL.revokeObjectURL(url);
     urlCache.delete(assetId);
   }
+  for (const variant of ['canvas', 'thumb'] as const) {
+    pinnedPreviewCounts[variant].delete(assetId);
+    const previewUrl = previewUrlCaches[variant].get(assetId);
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      previewUrlCaches[variant].delete(assetId);
+    }
+  }
 }
 
 /** Revoke and drop cached Blob URLs that are not currently mounted in the DOM. */
@@ -154,6 +347,16 @@ export function pruneUnpinnedAssetUrls(): number {
     urlCache.delete(id);
     pruned += 1;
   }
+  for (const variant of ['canvas', 'thumb'] as const) {
+    const cache = previewUrlCaches[variant];
+    const pins = pinnedPreviewCounts[variant];
+    for (const [id, url] of cache.entries()) {
+      if ((pins.get(id) ?? 0) > 0) continue;
+      URL.revokeObjectURL(url);
+      cache.delete(id);
+      pruned += 1;
+    }
+  }
   return pruned;
 }
 
@@ -163,7 +366,15 @@ export function clearAssetUrlCache() {
   pinnedCounts.clear();
   for (const url of urlCache.values()) URL.revokeObjectURL(url);
   urlCache.clear();
+  for (const variant of ['canvas', 'thumb'] as const) {
+    pendingPreviewUrls[variant].clear();
+    pinnedPreviewCounts[variant].clear();
+    for (const url of previewUrlCaches[variant].values()) URL.revokeObjectURL(url);
+    previewUrlCaches[variant].clear();
+  }
 }
+
+export { clearPersistentPreviewCache };
 
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
@@ -536,6 +747,9 @@ export async function encryptAssetsForLock(
       };
       await db.putAsset(updated);
       forgetAssetUrl(assetId);
+      if (oldSha) {
+        void deletePersistentPreviewForSha256(oldSha);
+      }
       if (oldStorage === 'fs' && oldSha && oldSha !== cipherSha) {
         await deleteVaultFileIfUnreferenced(oldSha, oldExt, assetId);
       }

@@ -1,4 +1,4 @@
-import { clearAssetUrlCache } from '../../assets';
+import { clearAssetUrlCache, clearPersistentPreviewCache } from '../../assets';
 import { prepareBackup } from '../../backup';
 import * as db from '../../db';
 import { setVaultSpillProgressHook } from '../../sqliteBridge';
@@ -228,6 +228,8 @@ export function createSyncPersistenceSlice(
           });
         });
         try {
+          clearAssetUrlCache();
+          await clearPersistentPreviewCache();
           await db.replaceBackupAtGeneration(snapshot, assets, expected, {
             trash,
             pageRevisions,
