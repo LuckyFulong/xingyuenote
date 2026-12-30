@@ -144,7 +144,6 @@ export function RibbonHomeTab({
   startInternalLink,
   clearFormatting,
 }: RibbonHomeTabProps) {
-  const anchorScript = useRef<HTMLButtonElement>(null);
   const anchorAlign = useRef<HTMLButtonElement>(null);
   const anchorTags = useRef<HTMLButtonElement>(null);
   const [activeTag, setActiveTag] = useState<SemanticTag>('important');
@@ -253,52 +252,20 @@ export function RibbonHomeTab({
         >
           <FluentIcon icon={Code20Regular} size={20} />
         </IconButton>
-        <div className="ribbon-popover-wrap">
-          <button
-            ref={anchorScript}
-            type="button"
-            className={`ribbon-btn toolbar-icon-button list-format-trigger ${panel === 'script' || cmd.sup || cmd.sub ? 'is-active' : ''}`}
-            title="上标 / 下标"
-            aria-label="上标或下标"
-            aria-haspopup="menu"
-            aria-expanded={panel === 'script'}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setPanel(panel === 'script' ? null : 'script')}
-          >
-            <FluentIcon icon={cmd.sub ? TextSubscript20Regular : TextSuperscript20Regular} size={18} />
-            <FluentIcon icon={ChevronDown12Regular} className="list-format-chevron" size={10} />
-          </button>
-          {panel === 'script' && (
-            <Popover anchorRef={anchorScript} onClose={() => setPanel(null)} width={168} ariaLabel="上标与下标">
-              <div className="ribbon-compact-menu" role="menu">
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={cmd.sup}
-                  className={`popover-item ribbon-menu-item ${cmd.sup ? 'is-selected' : ''}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => { applyInlineTextCmd('superscript'); setPanel(null); }}
-                >
-                  <FluentIcon icon={TextSuperscript20Regular} size={18} />
-                  <span>上标</span>
-                  <small className="ribbon-menu-kbd">Ctrl+Shift+=</small>
-                </button>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={cmd.sub}
-                  className={`popover-item ribbon-menu-item ${cmd.sub ? 'is-selected' : ''}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => { applyInlineTextCmd('subscript'); setPanel(null); }}
-                >
-                  <FluentIcon icon={TextSubscript20Regular} size={18} />
-                  <span>下标</span>
-                  <small className="ribbon-menu-kbd">Ctrl+Shift+.</small>
-                </button>
-              </div>
-            </Popover>
-          )}
-        </div>
+        <IconButton
+          active={cmd.sup}
+          title="上标 (Ctrl+Shift+=)"
+          onClick={() => applyInlineTextCmd('superscript')}
+        >
+          <FluentIcon icon={TextSuperscript20Regular} size={20} />
+        </IconButton>
+        <IconButton
+          active={cmd.sub}
+          title="下标 (Ctrl+Shift+.)"
+          onClick={() => applyInlineTextCmd('subscript')}
+        >
+          <FluentIcon icon={TextSubscript20Regular} size={20} />
+        </IconButton>
 
         <div className="ribbon-split" />
 

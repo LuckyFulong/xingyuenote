@@ -1,6 +1,7 @@
 use onenote_parser::contents::{
-    Content, EmbeddedFile, Image, Ink, InkStroke, MathInlineObject, MathObjectType, NoteTag,
-    Outline, OutlineElement, OutlineItem, ParagraphStyling, RichText, Table,
+    Content, EmbeddedFile, FileDataStatus, Image, Ink, InkStroke, MathInlineObject,
+    MathObjectType, NoteTag, Outline, OutlineElement, OutlineItem, ParagraphStyling, RichText,
+    Table,
 };
 use onenote_parser::page::{Page, PageContent};
 use onenote_parser::property::common::{Color, ColorRef};
@@ -20,8 +21,19 @@ const MAX_ONEPKG_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_ONEPKG_EXTRACT_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const HALF_INCH_TO_PX: f64 = 48.0;
 
+#[derive(Default)]
+struct PageSkippedImages {
+    empty: usize,
+    missing: usize,
+    invalid: usize,
+}
+
 thread_local! {
     static PARSE_WARNINGS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    static CURRENT_PARSE_LOCATION: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static CURRENT_PAGE_SKIPPED_IMAGES: std::cell::RefCell<PageSkippedImages> = const {
+        std::cell::RefCell::new(PageSkippedImages { empty: 0, missing: 0, invalid: 0 })
+    };
 }
 
 fn push_parse_warning(msg: String) {
@@ -30,6 +42,60 @@ fn push_parse_warning(msg: String) {
 
 fn drain_parse_warnings() -> Vec<String> {
     PARSE_WARNINGS.with(|w| std::mem::take(&mut *w.borrow_mut()))
+}
+
+fn set_parse_location(loc: String) {
+    CURRENT_PARSE_LOCATION.with(|c| *c.borrow_mut() = loc);
+}
+
+fn current_parse_location_suffix() -> String {
+    CURRENT_PARSE_LOCATION.with(|c| {
+        let s = c.borrow();
+        if s.is_empty() {
+            String::new()
+        } else {
+            format!("（{}）", s.as_str())
+        }
+    })
+}
+
+fn reset_page_skipped_images() {
+    CURRENT_PAGE_SKIPPED_IMAGES.with(|c| *c.borrow_mut() = PageSkippedImages::default());
+}
+
+fn record_page_skipped_image(status: FileDataStatus) {
+    CURRENT_PAGE_SKIPPED_IMAGES.with(|c| {
+        let mut s = c.borrow_mut();
+        match status {
+            FileDataStatus::Missing => s.missing += 1,
+            FileDataStatus::Invalid => s.invalid += 1,
+            _ => s.empty += 1,
+        }
+    });
+}
+
+fn flush_page_skipped_images_warning() {
+    let counts = CURRENT_PAGE_SKIPPED_IMAGES.with(|c| std::mem::take(&mut *c.borrow_mut()));
+    let total = counts.empty + counts.missing + counts.invalid;
+    if total == 0 {
+        return;
+    }
+    let mut parts = Vec::new();
+    if counts.missing > 0 {
+        parts.push(format!("{} 张未同步到本地的云端占位图", counts.missing));
+    }
+    if counts.empty > 0 {
+        parts.push(format!("{} 张 0 字节空占位图", counts.empty));
+    }
+    if counts.invalid > 0 {
+        parts.push(format!("{} 张源文件损坏图片", counts.invalid));
+    }
+    let loc = CURRENT_PARSE_LOCATION.with(|c| c.borrow().clone());
+    if loc.is_empty() {
+        push_parse_warning(format!("已跳过 {}（OneNote 源文件中无有效图片数据）", parts.join("、")));
+    } else {
+        push_parse_warning(format!("{loc}：已跳过 {}", parts.join("、")));
+    }
 }
 
 #[derive(Serialize)]
@@ -204,7 +270,13 @@ fn guess_file_mime(filename: &str) -> &'static str {
     }
 }
 
-fn read_bounded(mut reader: Box<dyn Read>, max_bytes: usize) -> Option<Vec<u8>> {
+enum ReadBoundedError {
+    Empty,
+    TooLarge,
+    Io(String),
+}
+
+fn read_bounded(mut reader: Box<dyn Read>, max_bytes: usize) -> Result<Vec<u8>, ReadBoundedError> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
     loop {
@@ -212,17 +284,17 @@ fn read_bounded(mut reader: Box<dyn Read>, max_bytes: usize) -> Option<Vec<u8>> 
             Ok(0) => break,
             Ok(n) => {
                 if buf.len() + n > max_bytes {
-                    return None;
+                    return Err(ReadBoundedError::TooLarge);
                 }
                 buf.extend_from_slice(&chunk[..n]);
             }
-            Err(_) => return None,
+            Err(e) => return Err(ReadBoundedError::Io(e.to_string())),
         }
     }
     if buf.is_empty() {
-        None
+        Err(ReadBoundedError::Empty)
     } else {
-        Some(buf)
+        Ok(buf)
     }
 }
 
@@ -1414,6 +1486,9 @@ fn push_image(
     img_counter: &mut usize,
     staging_app: Option<&tauri::AppHandle>,
 ) -> Option<String> {
+    let img_idx = *img_counter;
+    *img_counter += 1;
+
     let primary_ext = img
         .extension()
         .unwrap_or("png")
@@ -1422,37 +1497,76 @@ fn push_image(
     let raw_display_name = img
         .image_filename()
         .map(|s| sanitize_name(s, "image"))
-        .unwrap_or_else(|| format!("onenote-image-{}.{primary_ext}", *img_counter + 1));
-    let needs_web_fallback =
-        matches!(primary_ext.as_str(), "emf" | "wmf" | "tiff" | "tif") || img.read().is_none();
+        .unwrap_or_else(|| format!("onenote-image-{}.{primary_ext}", img_idx + 1));
 
-    let (bytes, ext) = if needs_web_fallback {
-        if let Some(web_pic) = img.web_picture() {
-            let Some(web_bytes) = read_bounded(web_pic.read(), MAX_IMAGE_BYTES) else {
-                push_parse_warning(format!("图片「{raw_display_name}」体积超过 50 MiB 限制，已跳过"));
-                return None;
-            };
-            let web_ext = web_pic
-                .extension()
-                .unwrap_or("png")
-                .trim_start_matches('.')
-                .to_ascii_lowercase();
-            (web_bytes, web_ext)
-        } else {
-            let reader = img.read()?;
-            let Some(b) = read_bounded(reader, MAX_IMAGE_BYTES) else {
-                push_parse_warning(format!("图片「{raw_display_name}」体积超过 50 MiB 限制，已跳过"));
-                return None;
-            };
-            (b, primary_ext)
+    let try_read_web = || -> Option<Result<(Vec<u8>, String), ReadBoundedError>> {
+        let web_pic = img.web_picture()?;
+        let web_ext = web_pic
+            .extension()
+            .unwrap_or("png")
+            .trim_start_matches('.')
+            .to_ascii_lowercase();
+        Some(read_bounded(web_pic.read(), MAX_IMAGE_BYTES).map(|b| (b, web_ext)))
+    };
+
+    let primary_status = img.data_status();
+    let try_read_primary = || -> Option<Result<(Vec<u8>, String), ReadBoundedError>> {
+        if primary_status != FileDataStatus::Available {
+            return None;
+        }
+        let reader = img.read()?;
+        Some(read_bounded(reader, MAX_IMAGE_BYTES).map(|b| (b, primary_ext.clone())))
+    };
+
+    let prefer_web_first =
+        matches!(primary_ext.as_str(), "emf" | "wmf" | "tiff" | "tif")
+            || primary_status != FileDataStatus::Available;
+
+    let read_result: Result<(Vec<u8>, String), ReadBoundedError> = if prefer_web_first {
+        match try_read_web() {
+            Some(Ok(ok)) => Ok(ok),
+            web_err => match try_read_primary() {
+                Some(Ok(ok)) => Ok(ok),
+                Some(Err(e)) => Err(e),
+                None => match web_err {
+                    Some(Err(e)) => Err(e),
+                    _ => Err(ReadBoundedError::Empty),
+                },
+            },
         }
     } else {
-        let reader = img.read()?;
-        let Some(b) = read_bounded(reader, MAX_IMAGE_BYTES) else {
-            push_parse_warning(format!("图片「{raw_display_name}」体积超过 50 MiB 限制，已跳过"));
+        match try_read_primary() {
+            Some(Ok(ok)) => Ok(ok),
+            primary_err => match try_read_web() {
+                Some(Ok(ok)) => Ok(ok),
+                _ => match primary_err {
+                    Some(Err(e)) => Err(e),
+                    _ => Err(ReadBoundedError::Empty),
+                },
+            },
+        }
+    };
+
+    let (bytes, ext) = match read_result {
+        Ok(pair) => pair,
+        Err(ReadBoundedError::TooLarge) => {
+            let loc = current_parse_location_suffix();
+            push_parse_warning(format!(
+                "图片「{raw_display_name}」体积超过 50 MiB 限制，已跳过{loc}"
+            ));
             return None;
-        };
-        (b, primary_ext)
+        }
+        Err(ReadBoundedError::Empty) => {
+            record_page_skipped_image(primary_status);
+            return None;
+        }
+        Err(ReadBoundedError::Io(err)) => {
+            let loc = current_parse_location_suffix();
+            push_parse_warning(format!(
+                "图片「{raw_display_name}」读取失败（{err}），已跳过{loc}"
+            ));
+            return None;
+        }
     };
 
     let (bytes, ext) = if crate::win_image_convert::needs_legacy_image_conversion(&ext, &bytes) {
@@ -1469,7 +1583,7 @@ fn push_image(
         let base = img
             .image_filename()
             .map(|s| sanitize_name(s, "image"))
-            .unwrap_or_else(|| format!("onenote-image-{}.{ext}", *img_counter + 1));
+            .unwrap_or_else(|| format!("onenote-image-{}.{ext}", img_idx + 1));
         if ext == "png" {
             crate::win_image_convert::rename_legacy_image_filename_to_png(&base)
         } else {
@@ -1485,8 +1599,7 @@ fn push_image(
         .alt_text()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    let token = format!("ONENOTEOFFLINEIMG{}END", *img_counter);
-    *img_counter += 1;
+    let token = format!("ONENOTEOFFLINEIMG{img_idx}END");
     let size = bytes.len();
     let (staged_sha256, staged_ext, data_base64) = match staging_app
         .and_then(|app| crate::vault::stage_import_bytes(app, &bytes, &ext).ok())
@@ -1518,27 +1631,46 @@ fn push_attachment(
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("bin");
-    if let Some(bytes) = read_bounded(file.read(), MAX_ATTACHMENT_BYTES) {
-        let size = bytes.len();
-        let token = format!("ONENOTEATTTOKEN{}END", attachments.len());
-        let (staged_sha256, staged_ext, data_base64) = match staging_app
-            .and_then(|app| crate::vault::stage_import_bytes(app, &bytes, ext).ok())
-        {
-            Some((sha, s_ext)) => (Some(sha), Some(s_ext), String::new()),
-            None => (None, None, crate::vault::base64_encode(&bytes)),
-        };
-        attachments.push(OfflineOneNoteAttachment {
-            token: Some(token.clone()),
-            mime: guess_file_mime(&name).to_string(),
-            filename: name,
-            data_base64,
-            staged_sha256,
-            staged_ext,
-            size,
-        });
-        return token;
+    match read_bounded(file.read(), MAX_ATTACHMENT_BYTES) {
+        Ok(bytes) => {
+            let size = bytes.len();
+            let token = format!("ONENOTEATTTOKEN{}END", attachments.len());
+            let (staged_sha256, staged_ext, data_base64) = match staging_app
+                .and_then(|app| crate::vault::stage_import_bytes(app, &bytes, ext).ok())
+            {
+                Some((sha, s_ext)) => (Some(sha), Some(s_ext), String::new()),
+                None => (None, None, crate::vault::base64_encode(&bytes)),
+            };
+            attachments.push(OfflineOneNoteAttachment {
+                token: Some(token.clone()),
+                mime: guess_file_mime(&name).to_string(),
+                filename: name,
+                data_base64,
+                staged_sha256,
+                staged_ext,
+                size,
+            });
+            return token;
+        }
+        Err(ReadBoundedError::TooLarge) => {
+            let loc = current_parse_location_suffix();
+            push_parse_warning(format!(
+                "附件「{name}」体积超过 100 MiB 限制，已降级为文件名文本{loc}"
+            ));
+        }
+        Err(ReadBoundedError::Empty) => {
+            let loc = current_parse_location_suffix();
+            push_parse_warning(format!(
+                "附件「{name}」在 OneNote 源文件中为空或未同步到本地，已降级为文件名文本{loc}"
+            ));
+        }
+        Err(ReadBoundedError::Io(err)) => {
+            let loc = current_parse_location_suffix();
+            push_parse_warning(format!(
+                "附件「{name}」读取失败（{err}），已降级为文件名文本{loc}"
+            ));
+        }
     }
-    push_parse_warning(format!("附件「{name}」体积超过 100 MiB 限制，已降级为文件名文本"));
     format!("<p>📎 {}</p>", escape_html(&name))
 }
 
@@ -1752,12 +1884,18 @@ fn render_outline(
     })
 }
 
-fn convert_page(page: &Page, staging_app: Option<&tauri::AppHandle>) -> OfflineOneNotePage {
+fn convert_page(
+    section_name: &str,
+    page: &Page,
+    staging_app: Option<&tauri::AppHandle>,
+) -> OfflineOneNotePage {
     let title = page
         .title_text()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "无标题页面".to_string());
+    set_parse_location(format!("分节「{section_name}」/ 页面「{title}」"));
+    reset_page_skipped_images();
     let level = page.level().clamp(0, 2) as u8;
     let mut blocks = Vec::new();
     let mut attachments = Vec::new();
@@ -1829,6 +1967,7 @@ fn convert_page(page: &Page, staging_app: Option<&tauri::AppHandle>) -> OfflineO
         None
     };
 
+    flush_page_skipped_images_warning();
     OfflineOneNotePage {
         title,
         level,
@@ -1848,15 +1987,17 @@ fn convert_section(
         Some(prefix) if !prefix.is_empty() => format!("{prefix} / {base_name}"),
         _ => base_name.to_string(),
     };
+    let section_name = if name.is_empty() { "未命名分节".to_string() } else { name };
     let mut pages = Vec::new();
     for series in section.page_series() {
         for page in series.pages() {
-            pages.push(convert_page(page, staging_app));
+            pages.push(convert_page(&section_name, page, staging_app));
         }
     }
+    set_parse_location(String::new());
     let page_count = pages.len();
     OfflineOneNoteSection {
-        name: if name.is_empty() { "未命名分节".to_string() } else { name },
+        name: section_name,
         page_count,
         pages,
     }
@@ -2418,7 +2559,7 @@ pub async fn onenote_parse_offline_section(
         let one_str = p.to_string_lossy().to_string();
         let _ = drain_parse_warnings();
         let sec_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut parser = Parser::new();
+            let parser = Parser::new();
             let sec = parser.parse_section(TypedPath::derive(one_str.as_bytes()))?;
             let mut converted = convert_section(&sec, None, Some(&app));
             if let Some(custom) = display_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -2562,5 +2703,27 @@ mod tests {
         assert!(should_skip_onenote_dir_name("onenote_recyclebin"));
         assert!(should_skip_onenote_dir_name(".hidden"));
         assert!(!should_skip_onenote_dir_name("工作笔记"));
+    }
+
+    #[test]
+    fn read_bounded_distinguishes_empty_too_large_and_io_errors() {
+        struct FailReader;
+        impl Read for FailReader {
+            fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "truncated"))
+            }
+        }
+
+        let empty = read_bounded(Box::new(std::io::Cursor::new(Vec::<u8>::new())), 1024);
+        assert!(matches!(empty, Err(ReadBoundedError::Empty)));
+
+        let too_large = read_bounded(Box::new(std::io::Cursor::new(vec![1u8; 64])), 32);
+        assert!(matches!(too_large, Err(ReadBoundedError::TooLarge)));
+
+        let io_err = read_bounded(Box::new(FailReader), 1024);
+        assert!(matches!(io_err, Err(ReadBoundedError::Io(_))));
+
+        let ok = read_bounded(Box::new(std::io::Cursor::new(vec![7u8; 16])), 32);
+        assert_eq!(ok.ok(), Some(vec![7u8; 16]));
     }
 }

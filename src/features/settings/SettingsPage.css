@@ -221,15 +221,15 @@
   min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 32px 44px 72px;
+  padding: 24px 36px 40px;
 }
 
 .settings-content-inner {
-  max-width: 780px;
+  max-width: 960px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 22px;
 }
 
 /* Page header */

@@ -28,6 +28,7 @@ export function AiSettingsSection() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [modelFilter, setModelFilter] = useState('');
   const [manualModel, setManualModel] = useState('');
+  const [showAllModels, setShowAllModels] = useState(false);
 
   const selectedPreset = AI_PROVIDER_PRESETS.find((p) => p.id === config.id) ?? AI_PROVIDER_PRESETS[AI_PROVIDER_PRESETS.length - 1];
   const configured = isAiConfigured(config, apiKey);
@@ -371,14 +372,12 @@ export function AiSettingsSection() {
               </div>
               <div
                 style={{
-                  maxHeight: 150,
-                  overflowY: 'auto',
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))',
                   gap: 4,
                 }}
               >
-                {filteredModels.map((id) => {
+                {(showAllModels || modelFilter.trim() ? filteredModels : filteredModels.slice(0, 24)).map((id) => {
                   const checked = selectedModels.includes(id);
                   return (
                     <label
@@ -408,6 +407,16 @@ export function AiSettingsSection() {
                   <span style={{ fontSize: 12, color: 'var(--text-secondary)', padding: 4 }}>无匹配模型</span>
                 )}
               </div>
+              {!modelFilter.trim() && filteredModels.length > 24 && (
+                <button
+                  type="button"
+                  className="btn compact"
+                  style={{ alignSelf: 'flex-start' }}
+                  onClick={() => setShowAllModels((prev) => !prev)}
+                >
+                  {showAllModels ? '收起模型列表' : `展开全部 ${filteredModels.length} 个模型`}
+                </button>
+              )}
             </div>
           )}
         </div>

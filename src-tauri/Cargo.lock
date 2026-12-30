@@ -5364,7 +5364,7 @@ dependencies = [
 
 [[package]]
 name = "xingyuenote"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "cab",
  "onenote_parser",

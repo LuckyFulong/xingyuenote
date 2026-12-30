@@ -61,6 +61,31 @@ import './MigrationCenterModal.css';
 
 export type MigrationTab = 'obsidian' | 'onenote-cloud' | 'onenote-offline' | 'generic';
 
+const WARNINGS_COLLAPSE_LIMIT = 25;
+
+function MigrationWarningsList({ warnings }: { warnings: string[] }) {
+  const [expanded, setExpanded] = useState(false);
+  if (warnings.length === 0) return null;
+  const hiddenCount = warnings.length - WARNINGS_COLLAPSE_LIMIT;
+  const visible = expanded || hiddenCount <= 0 ? warnings : warnings.slice(0, WARNINGS_COLLAPSE_LIMIT);
+  return (
+    <div className="migration-warnings">
+      {visible.map((w, i) => (
+        <div key={i}>· {w}</div>
+      ))}
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          className="migration-warnings-toggle"
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? '收起部分提示' : `展开其余 ${hiddenCount} 条提示（共 ${warnings.length} 条）`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface MigrationCenterModalProps {
   initialTab?: MigrationTab;
   embedded?: boolean;
@@ -909,9 +934,7 @@ export function MigrationCenterModal({
                     )}
                   </div>
                   {obsidianReport.warnings.length > 0 && (
-                    <div className="migration-warnings">
-                      {obsidianReport.warnings.map((w, i) => <div key={i}>· {w}</div>)}
-                    </div>
+                    <MigrationWarningsList warnings={obsidianReport.warnings} />
                   )}
                 </div>
               )}
@@ -1212,9 +1235,7 @@ export function MigrationCenterModal({
                     )}
                   </div>
                   {cloudReport.warnings.length > 0 && (
-                    <div className="migration-warnings">
-                      {cloudReport.warnings.map((w, i) => <div key={i}>· {w}</div>)}
-                    </div>
+                    <MigrationWarningsList warnings={cloudReport.warnings} />
                   )}
                 </div>
               )}
@@ -1261,9 +1282,7 @@ export function MigrationCenterModal({
                     </span>
                   </div>
                   {offlineResult.warnings.length > 0 && (
-                    <div className="migration-warnings">
-                      {offlineResult.warnings.map((w, i) => <div key={i}>· {w}</div>)}
-                    </div>
+                    <MigrationWarningsList warnings={offlineResult.warnings} />
                   )}
                   <div className="migration-check-list">
                     {offlineResult.sections.map((sec, idx) => (
@@ -1336,9 +1355,7 @@ export function MigrationCenterModal({
                     <span className="migration-stat-chip">附件 <strong>{offlineReport.attachmentCount}</strong></span>
                   </div>
                   {offlineReport.warnings.length > 0 && (
-                    <div className="migration-warnings">
-                      {offlineReport.warnings.map((w, i) => <div key={i}>· {w}</div>)}
-                    </div>
+                    <MigrationWarningsList warnings={offlineReport.warnings} />
                   )}
                 </div>
               )}
@@ -1442,9 +1459,7 @@ export function MigrationCenterModal({
                     <span className="migration-stat-chip">附件 <strong>{genericReport.attachmentCount}</strong></span>
                   </div>
                   {genericReport.warnings.length > 0 && (
-                    <div className="migration-warnings">
-                      {genericReport.warnings.map((w, i) => <div key={i}>· {w}</div>)}
-                    </div>
+                    <MigrationWarningsList warnings={genericReport.warnings} />
                   )}
                 </div>
               )}
