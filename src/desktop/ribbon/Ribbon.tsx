@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft16Regular, ChevronRight16Regular } from '@fluentui/react-icons';
 import { FluentIcon } from '../../shared/ui/FluentIcon';
+import { ensureWebFontsForValue } from '../../harmonyFont';
 import { useStore } from '../../store';
 import { insertAttachmentSmart } from '../../inlineAttachment';
 import { insertInlineImageDesktop } from '../../inlineImageInsert';
@@ -482,6 +483,7 @@ export function Ribbon({
   };
 
   const applyFont = (fontFamily: string) => {
+    ensureWebFontsForValue(fontFamily);
     const value = fontFamily || 'inherit';
     if ((caret.inTable || multiCellTableTarget) && tableTargetId) sendTableAction(`fontFamily:${value}`);
     else withSelection(() => applyInlineStyle({ 'font-family': value }));

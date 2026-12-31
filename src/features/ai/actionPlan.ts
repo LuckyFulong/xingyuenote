@@ -24,6 +24,36 @@ export type AiProposalAction =
     }
   | {
       id: string;
+      kind: 'create_ai_page';
+      label: string;
+      detail: string;
+      checked: boolean;
+      sectionId: string | undefined;
+      title: string;
+      html: string;
+      tags?: string[];
+    }
+  | {
+      id: string;
+      kind: 'create_section';
+      label: string;
+      detail: string;
+      checked: boolean;
+      name: string;
+      tempKey: string;
+    }
+  | {
+      id: string;
+      kind: 'rename_page';
+      label: string;
+      detail: string;
+      checked: boolean;
+      pageId: string;
+      oldTitle: string;
+      newTitle: string;
+    }
+  | {
+      id: string;
       kind: 'update_tags';
       label: string;
       detail: string;
@@ -31,6 +61,7 @@ export type AiProposalAction =
       pageIds: string[];
       tags: string[];
       mode: 'add' | 'remove' | 'set';
+      isNewTag?: boolean;
     }
   | {
       id: string;
@@ -40,6 +71,18 @@ export type AiProposalAction =
       checked: boolean;
       pageIds: string[];
       targetSectionId: string;
+      /** When targeting a newly proposed section created in the same plan. */
+      targetSectionTempKey?: string;
+    }
+  | {
+      id: string;
+      kind: 'append_related_links';
+      label: string;
+      detail: string;
+      checked: boolean;
+      pageId: string;
+      pageTitle: string;
+      links: { pageId: string; title: string; reason?: string }[];
     }
   | {
       id: string;
@@ -73,7 +116,9 @@ export interface AiUndoBatchRecord {
   blockPositions?: { id: string; x: number; y: number; width: number }[];
   pageTags?: { id: string; prevTags: string[] | undefined }[];
   pageSections?: { id: string; prevSectionId: string }[];
+  pageTitles?: { id: string; prevTitle: string }[];
   pagePins?: { id: string; prevPinned: boolean }[];
   pageFavorites?: { id: string; prevFavorite: boolean }[];
+  addedBlockIds?: string[];
   trashedNote?: boolean;
 }

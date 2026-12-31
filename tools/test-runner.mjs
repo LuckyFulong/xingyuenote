@@ -33,6 +33,7 @@ const unitTests = [
   'src/cloudProviders.test.ts',
   'src/syncChannels.test.ts',
   'src/exportImport.test.ts',
+  'src/harmonyFont.test.ts',
   'src/markdownImport.test.ts',
   'src/obsidianImport.test.ts',
   'src/onenoteImport.test.ts',

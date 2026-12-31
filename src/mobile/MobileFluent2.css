@@ -1009,24 +1009,40 @@
 }
 
 .mobile-app-shell .mobile-flow-item .prose h1 {
-  font-size: 24px;
+  font-size: 1.75em;
+  font-weight: 700;
   line-height: 1.32;
 }
 
 .mobile-app-shell .mobile-flow-item .prose h2 {
-  font-size: 20px;
+  font-size: 1.45em;
+  font-weight: 680;
   line-height: 1.36;
 }
 
 .mobile-app-shell .mobile-flow-item .prose h3 {
-  font-size: 17.5px;
-  line-height: 1.45;
+  font-size: 1.25em;
+  font-weight: 650;
+  line-height: 1.4;
 }
 
 .mobile-app-shell .mobile-flow-item .prose h4 {
-  font-size: 16px;
+  font-size: 1.13em;
+  font-weight: 640;
+  line-height: 1.42;
+}
+
+.mobile-app-shell .mobile-flow-item .prose h5 {
+  font-size: 1.06em;
+  font-weight: 630;
+  line-height: 1.45;
+}
+
+.mobile-app-shell .mobile-flow-item .prose h6 {
+  font-size: 1em;
   font-weight: 650;
-  line-height: 1.5;
+  line-height: 1.45;
+  color: var(--text-secondary);
 }
 
 .mobile-app-shell .mobile-flow-item :is(.block-editable, .mobile-table-editable, .cell-editable) {

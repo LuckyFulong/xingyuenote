@@ -18,6 +18,7 @@ import { ErrorBoundary } from './shared/ui/ErrorBoundary';
 import { FluentGradientDefs } from './shared/ui/FluentIcon';
 import { AppUpdateBanner } from './shared/ui/AppUpdateBanner';
 import { getUiPreferences } from './features/settings/uiPreferences';
+import { ensureWebFontsForValue } from './harmonyFont';
 
 const initialShellMode = resolveUiShellMode();
 let preloadedDesktopComponent: ComponentType | null = null;
@@ -123,6 +124,8 @@ function ShellLoadError({
 
 export default function App() {
   const ready = useStore((s) => s.ready);
+  const currentPageId = useStore((s) => s.currentPageId);
+  const blocks = useStore((s) => s.blocks);
   const init = useStore((s) => s.init);
   const bootError = useStore((s) => s.bootError);
   const enterDemoMode = useStore((s) => s.enterDemoMode);
@@ -165,6 +168,20 @@ export default function App() {
       void init();
     }
   }, [init]);
+
+  useEffect(() => {
+    if (!ready || !currentPageId) return;
+    for (const b of blocks) {
+      if (b.pageId !== currentPageId) continue;
+      if (b.type === 'text' && b.html) {
+        ensureWebFontsForValue(b.html);
+      } else if (b.type === 'table' && b.table) {
+        for (const row of b.table.rows) {
+          for (const cell of row) ensureWebFontsForValue(cell);
+        }
+      }
+    }
+  }, [ready, currentPageId, blocks]);
 
   useEffect(() => {
     if (!ready) return;
@@ -399,6 +416,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!ready || !currentPageId) return;
+    for (const b of blocks) {
+      if (b.pageId !== currentPageId) continue;
+      if (b.type === 'text' && b.html) {
+        ensureWebFontsForValue(b.html);
+      } else if (b.type === 'table' && b.table) {
+        for (const row of b.table.rows) {
+          for (const cell of row) ensureWebFontsForValue(cell);
+        }
+      }
+    }
+  }, [ready, currentPageId, blocks]);
+
+  useEffect(() => {
     if (!ready) return;
     const runRotationCheck = () => {
       const state = useStore.getState();
@@ -419,6 +450,20 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [ready]);
+
+  useEffect(() => {
+    if (!ready || !currentPageId) return;
+    for (const b of blocks) {
+      if (b.pageId !== currentPageId) continue;
+      if (b.type === 'text' && b.html) {
+        ensureWebFontsForValue(b.html);
+      } else if (b.type === 'table' && b.table) {
+        for (const row of b.table.rows) {
+          for (const cell of row) ensureWebFontsForValue(cell);
+        }
+      }
+    }
+  }, [ready, currentPageId, blocks]);
 
   useEffect(() => {
     if (!ready) return;
@@ -542,6 +587,20 @@ export default function App() {
       unlistenTray?.();
     };
   }, [ready, shellMode]);
+
+  useEffect(() => {
+    if (!ready || !currentPageId) return;
+    for (const b of blocks) {
+      if (b.pageId !== currentPageId) continue;
+      if (b.type === 'text' && b.html) {
+        ensureWebFontsForValue(b.html);
+      } else if (b.type === 'table' && b.table) {
+        for (const row of b.table.rows) {
+          for (const cell of row) ensureWebFontsForValue(cell);
+        }
+      }
+    }
+  }, [ready, currentPageId, blocks]);
 
   useEffect(() => {
     if (!ready) return;

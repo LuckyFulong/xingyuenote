@@ -7,7 +7,29 @@ import { findDuplicatesAndOrphans } from './organizer.ts';
 import { extractAiPageContext } from './context.ts';
 import { AiCommandRegistry } from './registry.ts';
 import { normalizeAiConfig } from './config.ts';
-import { buildChatCompletionBody, parseModelListResponse } from './provider.ts';
+import {
+  AiHttpError,
+  buildChatCompletionBody,
+  buildMultimodalUserContent,
+  extractJsonFromAiText,
+  isVisionUnsupportedError,
+  parseModelListResponse,
+  parseSseDeltaChunk,
+} from './provider.ts';
+import {
+  aiMarkdownToNoteHtml,
+  aiMarkdownToNoteHtmlWithImages,
+  extractAiDraftTitle,
+  planAppendToPage,
+  planSafeReplaceOnPage,
+} from './writeback.ts';
+import {
+  buildImageModeNotice,
+  buildPageContextWithImages,
+  createAiImageRegistry,
+  stripAiImageMetaNoise,
+} from './imageContext.ts';
+import { buildClassifyPlanFromResults, extractPageTodos, findCandidateLinkPairs } from './workflows.ts';
 
 const samplePage: Page = {
   id: 'pg-1',
@@ -334,4 +356,414 @@ test('buildChatCompletionBody applies provider-aware thinking parameters', () =>
   assert.equal(qwenBody.enable_thinking, true);
   assert.equal(qwenBody.thinking_budget, 2048);
   assert.equal(qwenBody.temperature, 0.3);
+});
+
+test('extractJsonFromAiText and parseSseDeltaChunk handle fenced JSON, prose wrappers, and SSE deltas', () => {
+  const fenced = extractJsonFromAiText<{ ok: boolean }>('下面是分析结果：\n```json\n{"ok":true}\n```\n请确认。');
+  assert.deepEqual(fenced, { ok: true });
+
+  const bare = extractJsonFromAiText<{ items: number[] }>('结果如下：{"items":[1,2,3]} 完毕');
+  assert.deepEqual(bare, { items: [1, 2, 3] });
+
+  const delta = parseSseDeltaChunk(JSON.stringify({
+    choices: [{ delta: { content: '结论', reasoning_content: '思考步骤' } }],
+  }));
+  assert.deepEqual(delta, { content: '结论', reasoning: '思考步骤' });
+  assert.equal(parseSseDeltaChunk('[DONE]'), null);
+});
+
+test('aiMarkdownToNoteHtml converts [[wikilinks]], todos, and tables while protecting code spans', () => {
+  const rawHtml = aiMarkdownToNoteHtml(
+    '## 整理结果\n\n参考 [[架构重构笔记]]，不要改 `[[架构重构笔记]]`\n\n- [ ] 完成测试',
+    [samplePage],
+  );
+  const html = rawHtml.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  assert.ok(html.includes('data-page-id="pg-1"'), html);
+  assert.ok(html.includes('<code>[[架构重构笔记]]</code>'), html);
+  assert.ok(html.includes('class="todo"'), html);
+
+  const drafted = extractAiDraftTitle('# 新的专题标题\n\n正文段落', '默认标题');
+  assert.equal(drafted.title, '新的专题标题');
+  assert.equal(drafted.bodyMarkdown, '正文段落');
+});
+
+test('planSafeReplaceOnPage protects images, attachments, tables, ink, and positionLocked blocks', () => {
+  const mixedBlocks: Block[] = [
+    { id: 't1', pageId: 'pg-1', type: 'text', x: 64, y: 48, width: 420, html: '<p>杂乱文字一</p>', table: null, z: 1, bg: null, updatedAt: 1 },
+    { id: 't2', pageId: 'pg-1', type: 'text', x: 64, y: 180, width: 420, html: '<p>杂乱文字二</p>', table: null, z: 2, bg: null, updatedAt: 2 },
+    { id: 'img-blk', pageId: 'pg-1', type: 'text', x: 64, y: 320, width: 420, html: '<p><img data-asset-id="a1" alt="实验图"></p>', table: null, z: 3, bg: null, updatedAt: 3 },
+    { id: 'att-blk', pageId: 'pg-1', type: 'attachment', x: 64, y: 500, width: 320, html: '', table: null, attachment: { assetId: 'a2', name: '数据.xlsx', size: 100, mime: 'application/octet-stream' }, z: 4, bg: null, updatedAt: 4 },
+    { id: 'lock-blk', pageId: 'pg-1', type: 'text', x: 520, y: 48, width: 260, positionLocked: true, html: '<p>锁定备注</p>', table: null, z: 5, bg: null, updatedAt: 5 },
+  ];
+
+  // Whole-page replace: merges t1+t2, preserves img-blk, att-blk, and lock-blk
+  const pagePlan = planSafeReplaceOnPage(mixedBlocks, [], '<h2>整理后</h2><p>清晰正文</p>');
+  assert.equal(pagePlan.scope, 'page-text');
+  assert.equal(pagePlan.updatePrimaryBlock?.id, 't1');
+  assert.deepEqual(pagePlan.deleteBlockIds, ['t2']);
+  assert.equal(pagePlan.preservedBlockCount, 3);
+  assert.deepEqual(pagePlan.repositionBlocks.map((r) => r.id), ['img-blk', 'att-blk']);
+
+  // Selection replace on a text block with inline image: keeps inline image in footer
+  const selPlan = planSafeReplaceOnPage(mixedBlocks, ['img-blk'], '<p>改写后的说明</p>');
+  assert.equal(selPlan.scope, 'selection');
+  assert.equal(selPlan.preservedInlineMedia, true);
+  assert.ok(selPlan.updatePrimaryBlock?.html.includes('data-asset-id="a1"'));
+
+  const appendPlan = planAppendToPage(mixedBlocks, '<p>追加总结</p>');
+  assert.ok(appendPlan.y > 500);
+});
+
+test('buildClassifyPlanFromResults enforces existing-taxonomy-first defaults and untitled renames', () => {
+  const secs: Section[] = [
+    { id: 'sec-1', notebookId: 'nb-1', name: '收件箱', color: '#0078d4', order: 1 },
+    { id: 'sec-2', notebookId: 'nb-1', name: '文献笔记', color: '#139a7d', order: 2 },
+  ];
+  const pgs: Page[] = [
+    { id: 'p-1', sectionId: 'sec-1', title: '无标题页面', tags: [], order: 1, createdAt: 1, updatedAt: 1 },
+    { id: 'p-2', sectionId: 'sec-1', title: '电解槽膜材料综述', tags: ['电化学'], order: 2, createdAt: 2, updatedAt: 2 },
+  ];
+  const card = buildClassifyPlanFromResults({
+    batchResults: [
+      {
+        newSections: [{ tempKey: 'new_1', name: '实验仪器', reason: '仪器维护单独归档' }],
+        pages: [
+          { pageId: 'p-1', suggestedTitle: 'PEM 催化剂配比记录', addTags: ['电化学', '全新标签'], moveToSectionId: 'sec-2', reason: '属于文献' },
+          { pageId: 'p-2', suggestedTitle: null, addTags: ['电化学'], moveToNewSectionKey: 'new_1', reason: '归入新分节' },
+        ],
+      },
+    ],
+    pages: pgs,
+    sections: secs,
+    existingTagPool: new Set(['电化学']),
+    scannedCount: 2,
+    skippedLocked: 0,
+  });
+
+  const newSecAction = card.actions.find((a) => a.kind === 'create_section');
+  assert.equal(newSecAction?.checked, false);
+
+  const moveExisting = card.actions.find((a) => a.kind === 'move_pages' && a.targetSectionId === 'sec-2');
+  assert.equal(moveExisting?.checked, true);
+
+  const moveNew = card.actions.find((a) => a.kind === 'move_pages' && a.targetSectionTempKey === 'new_1');
+  assert.equal(moveNew?.checked, false);
+
+  const reuseTag = card.actions.find((a) => a.kind === 'update_tags' && a.tags[0] === '电化学');
+  assert.equal(reuseTag?.checked, true);
+
+  const brandNewTag = card.actions.find((a) => a.kind === 'update_tags' && a.tags[0] === '全新标签');
+  assert.equal(brandNewTag?.checked, false);
+
+  const renameUntitled = card.actions.find((a) => a.kind === 'rename_page' && a.pageId === 'p-1');
+  assert.equal(renameUntitled?.checked, true);
+});
+
+test('extractPageTodos and findCandidateLinkPairs extract todos and skip already linked pairs', () => {
+  const todos = extractPageTodos([
+    {
+      id: 'b1',
+      pageId: 'p1',
+      type: 'text',
+      x: 0,
+      y: 0,
+      width: 300,
+      html: '<p><span class="todo" data-checked="false"></span>\u00a0补测极化曲线</p><p><span class="todo" data-checked="true"></span>\u00a0整理数据</p>',
+      table: null,
+      z: 1,
+      bg: null,
+      updatedAt: 1,
+    },
+  ]);
+  assert.deepEqual(todos.open, ['补测极化曲线']);
+  assert.deepEqual(todos.done, ['整理数据']);
+
+  const pgs: Page[] = [
+    { id: 'p1', sectionId: 's1', title: 'PEM 质子交换膜工艺', tags: ['膜材料'], order: 1, createdAt: 1, updatedAt: 1 },
+    { id: 'p2', sectionId: 's1', title: 'PEM 质子交换膜耐久测试', tags: ['膜材料'], order: 2, createdAt: 2, updatedAt: 2 },
+    { id: 'p3', sectionId: 's1', title: '已互链的 PEM 膜工艺总结', tags: ['膜材料'], order: 3, createdAt: 3, updatedAt: 3 },
+  ];
+  const blks: Block[] = [
+    { id: 'b1', pageId: 'p1', type: 'text', x: 0, y: 0, width: 300, html: '<p>PEM 质子交换膜涂布工艺与催化层测试 <a class="internal-link" data-page-id="p3">p3</a></p>', table: null, z: 1, bg: null, updatedAt: 1 },
+    { id: 'b2', pageId: 'p2', type: 'text', x: 0, y: 0, width: 300, html: '<p>PEM 质子交换膜耐久测试与催化层衰减</p>', table: null, z: 1, bg: null, updatedAt: 2 },
+    { id: 'b3', pageId: 'p3', type: 'text', x: 0, y: 0, width: 300, html: '<p>PEM 质子交换膜涂布工艺总结 <a class="internal-link" data-page-id="p1">p1</a></p>', table: null, z: 1, bg: null, updatedAt: 3 },
+  ];
+  const pairs = findCandidateLinkPairs({
+    pages: pgs,
+    blocks: blks,
+    blockToPlainText: (b) => b.html.replace(/<[^>]+>/g, ' '),
+  });
+  assert.ok(pairs.some((p) => (p.aId === 'p1' && p.bId === 'p2') || (p.aId === 'p2' && p.bId === 'p1')));
+  assert.ok(!pairs.some((p) => (p.aId === 'p1' && p.bId === 'p3') || (p.aId === 'p3' && p.bId === 'p1')));
+});
+
+test('buildPageContextWithImages anchors inline, 1x1 table, and standalone images while isolating OCR', () => {
+  const cvPage: Page = {
+    id: 'pg-cv',
+    sectionId: 'sec-1',
+    title: 'CV LSV',
+    order: 1,
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  const blocks: Block[] = [
+    // OneNote-style 1x1 framed box with text + inline image + OCR
+    {
+      id: 'b-frame',
+      pageId: 'pg-cv',
+      type: 'table',
+      x: 40,
+      y: 40,
+      width: 520,
+      html: '',
+      table: {
+        rows: [[
+          '<p>循环伏安法是一种灵敏度高的电化学测试技术。</p><p><img data-asset-id="asset-cv" width="460" data-caption="Cyclic Voltammogram" data-ocr-text="Faradaic Current Epa ipa ipc"></p>',
+        ]],
+        colWidths: [520],
+        header: false,
+      },
+      z: 1,
+      bg: null,
+      updatedAt: 1,
+    },
+    // Paragraph + plain inline image without caption or OCR (fast zero-noise placeholder)
+    {
+      id: 'b-h2',
+      pageId: 'pg-cv',
+      type: 'text',
+      x: 40,
+      y: 420,
+      width: 520,
+      html: '<p>B. 判断电极表面发生反应的过程</p><p><img data-asset-id="asset-h2" width="420"></p>',
+      table: null,
+      z: 2,
+      bg: null,
+      updatedAt: 2,
+    },
+    // Cropped standalone image: must remain protected on canvas, never turned into movable {{IMG:k}}
+    {
+      id: 'b-crop',
+      pageId: 'pg-cv',
+      type: 'image',
+      x: 620,
+      y: 420,
+      width: 300,
+      html: '',
+      table: null,
+      image: {
+        assetId: 'asset-crop',
+        naturalWidth: 600,
+        naturalHeight: 400,
+        width: 300,
+        caption: '裁剪细节图',
+        crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 },
+      },
+      z: 3,
+      bg: null,
+      updatedAt: 3,
+    },
+  ];
+
+  const registry = createAiImageRegistry();
+  const ctx = buildPageContextWithImages({ page: cvPage, blocks, registry });
+
+  assert.equal(registry.anchors.length, 2);
+  assert.equal(registry.anchors[0].token, '{{IMG:1}}');
+  assert.equal(registry.anchors[0].assetId, 'asset-cv');
+  assert.equal(registry.anchors[1].token, '{{IMG:2}}');
+  assert.equal(registry.anchors[1].assetId, 'asset-h2');
+  assert.ok(registry.protectedStandaloneBlockIds.has('b-crop'));
+
+  // {{IMG:1}} sits right after CV intro with isolated reference tag; {{IMG:2}} has zero noise
+  const idxIntro = ctx.text.indexOf('循环伏安法');
+  const idxImg1 = ctx.text.indexOf('{{IMG:1}}');
+  const idxB = ctx.text.indexOf('B. 判断电极表面');
+  const idxImg2 = ctx.text.indexOf('{{IMG:2}}');
+  assert.ok(idxIntro >= 0 && idxIntro < idxImg1 && idxImg1 < idxB && idxB < idxImg2);
+  assert.ok(ctx.text.includes('【图片参考｜图注：Cyclic Voltammogram｜图内OCR：Faradaic Current Epa ipa ipc】'));
+  assert.ok(!ctx.text.includes('{{IMG:2}} 【图片参考'));
+});
+
+test('stripAiImageMetaNoise and aiMarkdownToNoteHtmlWithImages restore exact images and preview cards', () => {
+  const reg = createAiImageRegistry();
+  reg.anchors.push(
+    {
+      index: 1,
+      token: '{{IMG:1}}',
+      assetId: 'asset-cv',
+      isVaultAsset: true,
+      sourceKind: 'inline',
+      blockId: 'b1',
+      pageId: 'p1',
+      caption: 'CV曲线',
+      ocrText: 'Epa ipa',
+      inlineImgHtml: '<img data-asset-id="asset-cv" width="460" data-caption="CV曲线">',
+      canInlineMerge: true,
+    },
+    {
+      index: 2,
+      token: '{{IMG:2}}',
+      assetId: 'asset-h2',
+      isVaultAsset: true,
+      sourceKind: 'inline',
+      blockId: 'b1',
+      pageId: 'p1',
+      caption: '',
+      ocrText: '',
+      inlineImgHtml: '<img data-asset-id="asset-h2" width="420">',
+      canInlineMerge: true,
+    },
+  );
+  reg.byIndex.set(1, reg.anchors[0]);
+  reg.byIndex.set(2, reg.anchors[1]);
+
+  // Simulate an LLM that accidentally wraps {{IMG:1}} in Markdown image syntax, echoes metadata, and duplicates {{IMG:1}}
+  const messyAiReply = [
+    '## 一、循环伏安法原理',
+    '![CV]({{IMG:1}}) 【图片参考｜图注：CV曲线｜图内OCR：Epa ipa】',
+    '重复出现一次 {{IMG:1}} 不应插入两张。',
+  ].join('\n\n');
+
+  const cleaned = stripAiImageMetaNoise(messyAiReply);
+  assert.ok(!cleaned.includes('【图片参考'));
+  assert.ok(!cleaned.includes('![CV]'));
+
+  const writeRes = aiMarkdownToNoteHtmlWithImages(messyAiReply, [], reg);
+  const decoded = writeRes.html.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+  assert.deepEqual(writeRes.usedImageIndices, [1]);
+  assert.equal(writeRes.missingAnchors.length, 1);
+  assert.equal(writeRes.missingAnchors[0].assetId, 'asset-h2');
+  assert.equal((decoded.match(/data-asset-id="asset-cv"/g) ?? []).length, 1);
+
+  const previewMap = new Map([['asset-cv', 'blob:thumb-cv']]);
+  const prevRes = aiMarkdownToNoteHtmlWithImages(messyAiReply, [], reg, {
+    previewMode: true,
+    previewUrlMap: previewMap,
+  });
+  assert.ok(prevRes.html.includes('ai-img-preview-card'));
+  assert.ok(prevRes.html.includes('blob:thumb-cv'));
+});
+
+test('planSafeReplaceOnPage merges text+image and 1x1 framed box cleanly while preserving cropped/table/missing images', () => {
+  const cvPage: Page = {
+    id: 'pg-cv',
+    sectionId: 'sec-1',
+    title: 'CV LSV',
+    order: 1,
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  const blocks: Block[] = [
+    {
+      id: 'b-frame',
+      pageId: 'pg-cv',
+      type: 'table',
+      x: 40,
+      y: 40,
+      width: 520,
+      html: '',
+      table: {
+        rows: [['<p>循环伏安法原理</p><p><img data-asset-id="asset-cv" width="460"></p>']],
+        colWidths: [520],
+        header: false,
+      },
+      z: 1,
+      bg: null,
+      updatedAt: 1,
+    },
+    {
+      id: 'b-right',
+      pageId: 'pg-cv',
+      type: 'text',
+      x: 620,
+      y: 40,
+      width: 340,
+      html: '<p>正扫和负扫与是否发生氧化还原反应并无直接关系。</p>',
+      table: null,
+      z: 2,
+      bg: null,
+      updatedAt: 2,
+    },
+    {
+      id: 'b-plain-img',
+      pageId: 'pg-cv',
+      type: 'image',
+      x: 40,
+      y: 420,
+      width: 360,
+      html: '',
+      table: null,
+      image: { assetId: 'asset-h2', naturalWidth: 500, naturalHeight: 300, width: 360, caption: '氢区图' },
+      z: 3,
+      bg: null,
+      updatedAt: 3,
+    },
+    {
+      id: 'b-real-table',
+      pageId: 'pg-cv',
+      type: 'table',
+      x: 40,
+      y: 800,
+      width: 480,
+      html: '',
+      table: {
+        rows: [['参数', '数值'], ['电位', '0.8V']],
+        colWidths: [240, 240],
+        header: true,
+      },
+      z: 4,
+      bg: null,
+      updatedAt: 4,
+    },
+  ];
+
+  const registry = createAiImageRegistry();
+  buildPageContextWithImages({ page: cvPage, blocks, registry });
+
+  // Suppose AI places {{IMG:1}} in place, but forgets {{IMG:2}}
+  const aiOut = '## 一、循环伏安法原理\n\n{{IMG:1}}\n\n## 二、正扫与负扫关系\n\n取决于电位是否偏离平衡电位。';
+  const resolved = aiMarkdownToNoteHtmlWithImages(aiOut, [cvPage], registry);
+
+  const plan = planSafeReplaceOnPage(blocks, [], resolved.html, undefined, {
+    imageRegistry: registry,
+    usedImageIndices: resolved.usedImageIndices,
+  });
+
+  // Primary text block updated in place; 1x1 table + plain image block merged & deleted (no duplicate prose!)
+  assert.equal(plan.updatePrimaryBlock?.id, 'b-right');
+  assert.ok(plan.deleteBlockIds.includes('b-frame'));
+  assert.ok(plan.deleteBlockIds.includes('b-plain-img'));
+  // Real 2x2 data table stays untouched and repositioned neatly below
+  assert.equal(plan.preservedBlockCount, 1);
+  assert.ok(!plan.deleteBlockIds.includes('b-real-table'));
+  assert.equal(plan.repositionBlocks[0]?.id, 'b-real-table');
+  // 1 image restored in place, 1 omitted image safely appended at footer so 0 images lost!
+  assert.equal(plan.restoredImageCount, 1);
+  assert.equal(plan.missingImageCount, 1);
+  assert.ok(plan.updatePrimaryBlock?.html.includes('asset-cv'));
+  assert.ok(plan.updatePrimaryBlock?.html.includes('asset-h2'));
+  assert.ok(plan.updatePrimaryBlock?.html.includes('未归位图片'));
+});
+
+test('buildImageModeNotice, isVisionUnsupportedError, and buildMultimodalUserContent handle caps and fallback accurately', () => {
+  assert.equal(buildImageModeNotice({ totalImages: 0, visionEnabled: false }), null);
+
+  const fastMode = buildImageModeNotice({ totalImages: 25, visionEnabled: false });
+  assert.equal(fastMode?.tone, 'info');
+  assert.ok(fastMode?.text.includes('25 张图') && fastMode?.text.includes('无张数限制'));
+
+  const visionWarn = buildImageModeNotice({ totalImages: 12, visionEnabled: true });
+  assert.equal(visionWarn?.tone, 'warn');
+  assert.ok(visionWarn?.text.includes('最多直传前 8 张') && visionWarn?.text.includes('其余 4 张'));
+
+  assert.equal(isVisionUnsupportedError(new AiHttpError('invalid image_url', 400)), true);
+  assert.equal(isVisionUnsupportedError(new AiHttpError('unauthorized', 401)), false);
+  assert.equal(isVisionUnsupportedError(new AiHttpError('rate limit', 429)), false);
+
+  const mm = buildMultimodalUserContent('请整理', [
+    { index: 1, assetId: 'a1', dataUrl: 'data:image/jpeg;base64,AAA', caption: 'CV图' },
+  ]);
+  assert.ok(Array.isArray(mm) && mm.length === 3);
+  assert.equal(mm[2].type, 'image_url');
 });

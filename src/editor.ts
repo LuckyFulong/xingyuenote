@@ -1823,6 +1823,10 @@ export const FONT_SIZE_MAX = 144;
 
 export const FONT_OPTIONS: { label: string; value: string }[] = [
   { label: '默认字体', value: '' },
+  { label: '鸿蒙黑体', value: '"HarmonyOS Sans SC", "HarmonyOS Sans"' },
+  { label: '霞鹜文楷', value: '"LXGW WenKai Screen", "LXGW WenKai"' },
+  { label: '思源黑体', value: '"Noto Sans SC", "Source Han Sans SC"' },
+  { label: '思源宋体', value: '"Noto Serif SC", "Source Han Serif SC"' },
   { label: 'Segoe UI', value: '"Segoe UI Variable Text", "Segoe UI"' },
   { label: '微软雅黑', value: '"Microsoft YaHei UI", "Microsoft YaHei"' },
   { label: '等线', value: 'DengXian' },

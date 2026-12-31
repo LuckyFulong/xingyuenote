@@ -61,6 +61,7 @@ import { DesktopIntegrationSection } from './DesktopIntegrationSection';
 import { ShortcutsSection } from './ShortcutsSection';
 import { OcrSettingsSection } from './OcrSettingsSection';
 import { FONT_OPTIONS } from '../../editor';
+import { ensureAllPresetWebFontsLoaded } from '../../harmonyFont';
 import {
   AUTO_LOCK_IDLE_MINUTES_OPTIONS,
   DEFAULT_AUTO_LOCK_IDLE_MINUTES,
@@ -789,7 +790,7 @@ export function SettingsDialog() {
                             <div className="settings-row-title">默认字体</div>
                             <div className="settings-row-desc">作用于未单独指定格式的笔记正文与表格文字，已手动修改的段落保持原样</div>
                           </div>
-                          <div className="settings-row-control">
+                          <div className="settings-row-control" onPointerDown={() => ensureAllPresetWebFontsLoaded()}>
                             <AppSelect
                               aria-label="默认字体"
                               className="settings-select"

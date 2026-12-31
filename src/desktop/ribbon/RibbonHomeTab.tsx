@@ -22,6 +22,7 @@ import {
 } from '@fluentui/react-icons';
 import { FluentIcon } from '../../shared/ui/FluentIcon';
 import { FontSizeMenu } from '../../shared/ui/FontSizeMenu';
+import { ensureAllPresetWebFontsLoaded } from '../../harmonyFont';
 import { Popover } from '../../shared/ui/Popover';
 import {
   BulletListIcon,
@@ -210,7 +211,7 @@ export function RibbonHomeTab({
 
       <Group label="字体">
         <div className="ribbon-popover-wrap">
-          <button ref={anchorFont} type="button" className={`ribbon-btn wide ribbon-dropdown-btn ribbon-font-dropdown ${panel === 'font' ? 'is-active' : ''}`} title="字体" aria-label="字体" aria-expanded={panel === 'font'} onMouseDown={(e) => e.preventDefault()} onClick={() => setPanel(panel === 'font' ? null : 'font')}>
+          <button ref={anchorFont} type="button" className={`ribbon-btn wide ribbon-dropdown-btn ribbon-font-dropdown ${panel === 'font' ? 'is-active' : ''}`} title="字体" aria-label="字体" aria-expanded={panel === 'font'} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (panel !== 'font') ensureAllPresetWebFontsLoaded(); setPanel(panel === 'font' ? null : 'font'); }}>
             <FluentIcon icon={TextFont20Regular} size={16} /><span className="ribbon-dropdown-value">{textFormat?.mixedFontFamily ? '混合' : textFormat?.fontFamily ?? '字体'}</span><FluentIcon icon={ChevronDown12Regular} size={12} />
           </button>
         </div>

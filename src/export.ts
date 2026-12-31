@@ -634,10 +634,13 @@ export async function buildNotebookHtml(
   body { margin: 0 auto; padding: 40px 32px 80px; max-width: 820px;
          font-family: ${exportFontFamily};
          color: #1b1b1b; line-height: 1.7; font-size: ${exportFontSize}px; }
-  h1 { font-size: 30px; margin: 0 0 24px; }
-  h2 { font-size: 20px; margin: 44px 0 16px; padding-bottom: 6px;
+  h1 { font-size: 1.75em; font-weight: 700; line-height: 1.32; margin: 18px 0 12px; }
+  h2 { font-size: 1.45em; font-weight: 680; line-height: 1.36; margin: 28px 0 12px; padding-bottom: 6px;
        border-bottom: 2px solid #0078d4; }
-  h3 { font-size: 17px; margin: 28px 0 12px; }
+  h3 { font-size: 1.25em; font-weight: 650; line-height: 1.4; margin: 20px 0 10px; }
+  h4 { font-size: 1.13em; font-weight: 640; line-height: 1.42; margin: 14px 0 8px; }
+  h5 { font-size: 1.06em; font-weight: 630; line-height: 1.45; margin: 10px 0 6px; }
+  h6 { font-size: 1em; font-weight: 650; line-height: 1.45; margin: 10px 0 6px; color: #555; }
   .export-page { margin-bottom: 36px; }
   p { margin: 0 0 10px; }
   ul, ol { padding-left: 24px; margin: 0 0 10px; }

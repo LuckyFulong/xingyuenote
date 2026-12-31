@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { ensureWebFontsForValue } from '../../harmonyFont';
 
 export interface UiPreferences {
   focusWritingMode: boolean;
@@ -58,6 +59,7 @@ export function applyEditorTypographyPrefs(prefs: Pick<UiPreferences, 'defaultFo
   const root = document.documentElement;
   if (prefs.defaultFontFamily) {
     root.style.setProperty('--editor-font-family', `${prefs.defaultFontFamily}, var(--font)`);
+    ensureWebFontsForValue(prefs.defaultFontFamily);
   } else {
     root.style.removeProperty('--editor-font-family');
   }
