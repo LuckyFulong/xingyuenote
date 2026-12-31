@@ -4940,7 +4940,8 @@ body.has-format-painter .cell-editable {
   font-family: ui-monospace, 'Cascadia Code', Consolas, 'Courier New', monospace;
   font-size: 13px;
   line-height: 1.55;
-  overflow-x: auto;
+  max-width: 100%;
+  overflow-x: hidden;
   tab-size: 2;
 }
 
@@ -4950,7 +4951,9 @@ body.has-format-painter .cell-editable {
   background: transparent;
   border: none;
   padding: 0;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   display: block;
 }
 

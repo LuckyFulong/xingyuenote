@@ -168,6 +168,14 @@ const SETTINGS_SEARCH_INDEX: SearchIndexEntry[] = [
     keywords: 'ai 助手 模型 api key 大模型 视觉',
   },
   {
+    tab: 'ai',
+    tabLabel: 'AI 助手',
+    title: '本地 MCP 通道（外部 AI 工具接入）',
+    desc: '开启本机 Streamable HTTP MCP 服务，供 Antigravity、Cursor、Cherry Studio 等外部 AI 工具检索与整理笔记',
+    keywords: 'mcp claude cursor antigravity cherry studio 本地 外部 接口 token',
+    desktopOnly: true,
+  },
+  {
     tab: 'storage',
     tabLabel: '存储与备份',
     title: '本地笔记库位置与目录迁移',

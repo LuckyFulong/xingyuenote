@@ -1082,3 +1082,374 @@ export async function runDiscoverLinksWorkflow(input: WorkflowBaseInput): Promis
     actions,
   };
 }
+
+// ============================================================================
+// 6. Structure-Only Organize (Section Rename/Order + Page Order & Subpage Tree)
+//    Never modifies any note body content.
+// ============================================================================
+
+const VAGUE_SECTION_RE = /^(?:新分区|新建分节|未命名分节?|临时分区|分区|分节|section|new\s*section|untitled)[\s\d_-]*$/i;
+
+export interface RawStructureOrganizeResult {
+  renameSections?: Array<{ sectionId?: string; newName?: string; reason?: string }>;
+  sectionOrder?: string[];
+  sectionOrderReason?: string;
+  sectionTrees?: Array<{
+    sectionId?: string;
+    reason?: string;
+    pages?: Array<{ pageId?: string; parentId?: string | null }>;
+  }>;
+  pinPageIds?: string[];
+  pinReason?: string;
+}
+
+/**
+ * Pure validator & builder turning parsed LLM structure-only JSON into an undoable `AiActionPlanCard`.
+ * Guarantees:
+ * - Never touches locked sections/pages or note body content
+ * - Vague section names (e.g. 新分区 1) default checked; meaningful section renames default unchecked
+ * - Breaks any cyclic parentId chains and appends omitted siblings cleanly
+ */
+export function buildStructurePlanFromResult(params: {
+  result: RawStructureOrganizeResult | null;
+  notebookId: string | null;
+  sections: readonly Section[];
+  pages: readonly Page[];
+  unlockedIds: readonly string[];
+  targetSectionIds: ReadonlySet<string>;
+  includeSectionOrder: boolean;
+  scannedPages: number;
+  skippedLocked: number;
+}): AiActionPlanCard {
+  const unlocked = new Set(params.unlockedIds);
+  const sectionMap = new Map(params.sections.map((s) => [s.id, s]));
+  const pageMap = new Map(params.pages.map((p) => [p.id, p]));
+  const actions: AiProposalAction[] = [];
+
+  if (!params.result || typeof params.result !== 'object') {
+    return {
+      id: `plan-structure-${Date.now()}`,
+      title: '目录与分区结构整理提案（不改正文）',
+      summary: `已分析 ${params.scannedPages} 篇笔记，当前分区命名、排序与目录层级已很清晰，暂无建议调整。`,
+      actions: [],
+    };
+  }
+
+  // 1) Section renames
+  const existingNamesLower = new Set(
+    params.sections
+      .filter((s) => !params.notebookId || s.notebookId === params.notebookId)
+      .map((s) => s.name.trim().toLowerCase()),
+  );
+  const seenRenameSec = new Set<string>();
+  const renamedDisplayMap = new Map<string, string>();
+  for (const item of params.result.renameSections ?? []) {
+    const sid = (item.sectionId ?? '').trim();
+    const newName = (item.newName ?? '').trim().slice(0, 32);
+    const sec = sectionMap.get(sid);
+    if (!sec || !newName || seenRenameSec.has(sid)) continue;
+    if (sec.lockHash && !unlocked.has(sec.id)) continue;
+    if (newName === sec.name.trim()) continue;
+    if (existingNamesLower.has(newName.toLowerCase())) continue;
+    seenRenameSec.add(sid);
+    existingNamesLower.add(newName.toLowerCase());
+    renamedDisplayMap.set(sid, newName);
+    const isVague = VAGUE_SECTION_RE.test(sec.name.trim());
+    actions.push({
+      id: `rename-sec-${sid}`,
+      kind: 'rename_section',
+      label: `重命名分节「${sec.name}」→「${newName}」${isVague ? '' : '（默认不勾选）'}`,
+      detail: item.reason?.trim() || (isVague ? '替换默认占位分节名，贴合该分节笔记主题' : '优化分节命名表述'),
+      checked: isVague,
+      sectionId: sid,
+      oldName: sec.name,
+      newName,
+    });
+  }
+
+  // 2) Notebook section reordering
+  if (params.includeSectionOrder && params.notebookId && Array.isArray(params.result.sectionOrder)) {
+    const nbSections = params.sections
+      .filter((s) => s.notebookId === params.notebookId)
+      .sort((a, b) => a.order - b.order);
+    if (nbSections.length >= 2) {
+      const nbSecMap = new Map(nbSections.map((s) => [s.id, s]));
+      const seen = new Set<string>();
+      const orderedIds: string[] = [];
+      for (const rawId of params.result.sectionOrder) {
+        const sid = String(rawId ?? '').trim();
+        if (nbSecMap.has(sid) && !seen.has(sid)) {
+          seen.add(sid);
+          orderedIds.push(sid);
+        }
+      }
+      for (const s of nbSections) {
+        if (!seen.has(s.id)) orderedIds.push(s.id);
+      }
+      const currentIds = nbSections.map((s) => s.id);
+      const changed = orderedIds.some((id, idx) => id !== currentIds[idx]);
+      if (changed) {
+        const previewNames = orderedIds.map((id) => renamedDisplayMap.get(id) ?? nbSecMap.get(id)!.name);
+        actions.push({
+          id: `reorder-secs-${params.notebookId}`,
+          kind: 'reorder_sections',
+          label: `调整当前笔记本 ${orderedIds.length} 个分节的排列顺序`,
+          detail: `${params.result.sectionOrderReason?.trim() ? `${params.result.sectionOrderReason.trim()}：` : ''}${previewNames.slice(0, 6).join(' → ')}${previewNames.length > 6 ? ' …' : ''}`,
+          checked: true,
+          notebookId: params.notebookId,
+          orderedSectionIds: orderedIds,
+          previewNames,
+        });
+      }
+    }
+  }
+
+  // 3) Per-section page ordering & parent/subpage tree grouping
+  const seenTreeSec = new Set<string>();
+  for (const tree of params.result.sectionTrees ?? []) {
+    const sid = (tree.sectionId ?? '').trim();
+    const sec = sectionMap.get(sid);
+    if (!sec || !params.targetSectionIds.has(sid) || seenTreeSec.has(sid)) continue;
+    if (sec.lockHash && !unlocked.has(sec.id)) continue;
+    seenTreeSec.add(sid);
+
+    const secPages = params.pages
+      .filter((p) => p.sectionId === sid)
+      .sort((a, b) => a.order - b.order);
+    const editablePages = secPages.filter((p) => !(p.lockHash && !unlocked.has(p.id)));
+    if (editablePages.length < 2) continue;
+
+    const editableMap = new Map(editablePages.map((p) => [p.id, p]));
+    const rawOrdered: Array<{ pageId: string; parentId: string | null }> = [];
+    const seenPid = new Set<string>();
+    for (const item of tree.pages ?? []) {
+      const pid = (item.pageId ?? '').trim();
+      if (!editableMap.has(pid) || seenPid.has(pid)) continue;
+      seenPid.add(pid);
+      const rawParent = typeof item.parentId === 'string' ? item.parentId.trim() : '';
+      const validParent = rawParent && rawParent !== pid && editableMap.has(rawParent) ? rawParent : null;
+      rawOrdered.push({ pageId: pid, parentId: validParent });
+    }
+    // Keep any pages the LLM omitted in their relative original order
+    for (const p of editablePages) {
+      if (!seenPid.has(p.id)) {
+        rawOrdered.push({ pageId: p.id, parentId: p.parentId && editableMap.has(p.parentId) ? p.parentId : null });
+      }
+    }
+
+    // Cycle breaker
+    const parentLookup = new Map(rawOrdered.map((r) => [r.pageId, r.parentId]));
+    for (const entry of rawOrdered) {
+      if (!entry.parentId) continue;
+      const visited = new Set<string>([entry.pageId]);
+      let cur: string | null = entry.parentId;
+      while (cur) {
+        if (visited.has(cur)) {
+          entry.parentId = null;
+          parentLookup.set(entry.pageId, null);
+          break;
+        }
+        visited.add(cur);
+        cur = parentLookup.get(cur) ?? null;
+      }
+    }
+
+    // Assign clean 1-based sibling order per parent group
+    const siblingCounters = new Map<string, number>();
+    const entries = rawOrdered.map((r) => {
+      const key = r.parentId ?? '__root__';
+      const nextOrd = (siblingCounters.get(key) ?? 0) + 1;
+      siblingCounters.set(key, nextOrd);
+      return { pageId: r.pageId, parentId: r.parentId, order: nextOrd };
+    });
+
+    // Compare against current structure (parent changes or relative order changes)
+    let parentChanges = 0;
+    let orderChanges = 0;
+    const childExamples: string[] = [];
+    for (const e of entries) {
+      const orig = editableMap.get(e.pageId)!;
+      const origParent = orig.parentId ?? null;
+      if (origParent !== e.parentId) {
+        parentChanges += 1;
+        if (e.parentId && childExamples.length < 3) {
+          const pTitle = editableMap.get(e.parentId)?.title || '父页';
+          childExamples.push(`《${orig.title || '无标题'}》→《${pTitle}》下`);
+        }
+      }
+      if (orig.order !== e.order) orderChanges += 1;
+    }
+
+    if (parentChanges === 0 && orderChanges === 0) continue;
+
+    const secDisplayName = renamedDisplayMap.get(sid) ?? sec.name;
+    const parts: string[] = [];
+    if (orderChanges > 0) parts.push('优化页面先后排序');
+    if (parentChanges > 0) parts.push(`归拢 ${parentChanges} 处父子层级`);
+    const topOrderPreview = entries
+      .filter((e) => !e.parentId)
+      .slice(0, 4)
+      .map((e) => `《${editableMap.get(e.pageId)?.title || '无标题'}》`)
+      .join(' → ');
+    const detailBits = [
+      tree.reason?.trim(),
+      childExamples.length > 0 ? `子页归拢：${childExamples.join('、')}` : '',
+      topOrderPreview ? `顶层顺序：${topOrderPreview}${entries.filter((e) => !e.parentId).length > 4 ? ' …' : ''}` : '',
+    ].filter(Boolean);
+
+    actions.push({
+      id: `org-tree-${sid}`,
+      kind: 'organize_section_tree',
+      label: `整理分节「${secDisplayName}」目录（${parts.join(' + ')}）`,
+      detail: detailBits.join('；'),
+      checked: true,
+      sectionId: sid,
+      sectionName: secDisplayName,
+      entries,
+    });
+  }
+
+  // 4) Optional pin suggestions for hub / overview pages (default unchecked so it's opt-in)
+  const validPins = Array.from(new Set((params.result.pinPageIds ?? []).map((id) => String(id ?? '').trim())))
+    .filter((pid) => {
+      const p = pageMap.get(pid);
+      if (!p || p.pinned) return false;
+      const sec = sectionMap.get(p.sectionId);
+      if (isLocked(p, sec, unlocked)) return false;
+      return params.targetSectionIds.has(p.sectionId);
+    })
+    .slice(0, 3);
+  if (validPins.length > 0) {
+    const titles = validPins.map((pid) => `《${pageMap.get(pid)?.title || '无标题'}》`).join('、');
+    actions.push({
+      id: `pin-hub-${Date.now()}`,
+      kind: 'set_pin_or_favorite',
+      label: `可选：置顶 ${validPins.length} 篇核心/总览页面（默认不勾选）`,
+      detail: `${params.result.pinReason?.trim() ? `${params.result.pinReason.trim()}：` : ''}${titles}`,
+      checked: false,
+      pageIds: validPins,
+      target: 'pin',
+      value: true,
+    });
+  }
+
+  return {
+    id: `plan-structure-${Date.now()}`,
+    title: '目录与分区结构整理提案（不改正文）',
+    summary: actions.length > 0
+      ? `已分析 ${params.scannedPages} 篇笔记${params.skippedLocked ? `（跳过 ${params.skippedLocked} 篇加密页）` : ''}，生成 ${actions.length} 条纯结构整理建议（绝不改动正文，全部支持一键撤销）：`
+      : `已分析 ${params.scannedPages} 篇笔记${params.skippedLocked ? `（跳过 ${params.skippedLocked} 篇加密页）` : ''}，当前分区名称、顺序与页面层级已很清晰，无需调整。`,
+    actions,
+  };
+}
+
+export async function runStructureOrganizeWorkflow(
+  input: WorkflowBaseInput & { instruction?: string; includeSectionOrder?: boolean },
+): Promise<AiActionPlanCard> {
+  const { unlockedPages, skippedLocked, sectionMap } = getUnlockedTargetPages(input);
+  const unlockedSet = new Set(input.unlockedIds);
+
+  const nbSections = (input.currentNotebookId
+    ? input.sections.filter((s) => s.notebookId === input.currentNotebookId)
+    : input.sections.slice()
+  ).sort((a, b) => a.order - b.order);
+
+  const targetSectionIds = new Set<string>();
+  for (const p of unlockedPages) targetSectionIds.add(p.sectionId);
+  if (targetSectionIds.size === 0 && input.currentSectionId) {
+    targetSectionIds.add(input.currentSectionId);
+  }
+  if (targetSectionIds.size === 0) {
+    throw new Error('所选范围内没有可整理的未锁定分节或页面。');
+  }
+
+  input.onProgress?.({
+    done: 0,
+    total: Math.max(1, unlockedPages.length),
+    label: `正在分析 ${targetSectionIds.size} 个分节、${unlockedPages.length} 篇笔记的目录与层级结构…`,
+  });
+
+  const blocksByPage = groupBlocksByPage(input.blocks);
+  const sectionOverview = nbSections.map((s, idx) => {
+    const lockedSec = Boolean(s.lockHash && !unlockedSet.has(s.id));
+    const secPages = input.pages.filter((p) => p.sectionId === s.id);
+    const sampleTitles = lockedSec
+      ? ['（加密分节，已屏蔽）']
+      : secPages.slice(0, 8).map((p) => p.title || '无标题页面');
+    return {
+      sectionId: s.id,
+      name: s.name,
+      currentOrder: idx + 1,
+      locked: lockedSec,
+      pageCount: secPages.length,
+      samplePageTitles: sampleTitles,
+    };
+  });
+
+  const targetSectionsPayload = Array.from(targetSectionIds)
+    .map((sid) => sectionMap.get(sid))
+    .filter((s): s is Section => Boolean(s && !(s.lockHash && !unlockedSet.has(s.id))))
+    .slice(0, 8)
+    .map((sec) => {
+      const secPages = unlockedPages
+        .filter((p) => p.sectionId === sec.id)
+        .sort((a, b) => a.order - b.order)
+        .slice(0, 40);
+      return {
+        sectionId: sec.id,
+        sectionName: sec.name,
+        pages: secPages.map((p) => ({
+          pageId: p.id,
+          title: p.title || '无标题页面',
+          parentId: p.parentId ?? null,
+          pinned: Boolean(p.pinned),
+          tags: p.tags ?? [],
+          excerpt: collectPageText(p.id, blocksByPage, input.blockToPlainText, 140),
+        })),
+      };
+    });
+
+  const systemPrompt = [
+    '你是「星月笔记」的知识库目录与信息架构整理专家。你的任务是**仅优化分区命名、分节顺序、分节内页面排序与父子页面层级**，绝不修改任何笔记正文。',
+    '',
+    '【必须遵守的规则】',
+    '1. 分节重命名（renameSections）：重点为明显模糊的默认名（如「新分区 1」「临时分区」「未命名」）根据其中笔记主题起一个简洁专业的新名字（2-8 字）；对本身已经清晰的分节不要随意改名。加密分节（locked: true）绝不改名。',
+    '2. 分节顺序（sectionOrder）：如果当前笔记本有多个分节，按工作流/逻辑顺序（例如：快速入口 → 核心学习/实验 → 资料文献 → 总结归档）给出全部 sectionId 的有序数组；若原顺序已经合理可返回空数组 []。',
+    '3. 分节内页面目录树（sectionTrees）：对每个待整理分节，按逻辑先后/主题聚拢重排 pages 数组顺序；若某几篇笔记明显是另一篇主笔记的细分补充/子步骤，可将它们的 parentId 设为该主笔记的 pageId（最多 1-2 层，宁缺毋滥，不要强行乱嵌套，不要产生循环）。',
+    '4. 置顶推荐（pinPageIds）：如发现明显的目录页/总览页/长期参考页，最多推荐 1-2 篇置顶；没有则填 []。',
+    '5. 严禁编造不存在的 sectionId 或 pageId。只输出一个 ```json ... ``` 代码块，不要输出额外解释文字。',
+    '',
+    '=== 返回 JSON Schema ===',
+    '{"renameSections":[{"sectionId":"...","newName":"新分节名","reason":"简短理由"}],"sectionOrder":["secId1","secId2"],"sectionOrderReason":"排序逻辑简述","sectionTrees":[{"sectionId":"...","reason":"排序与层级整理理由","pages":[{"pageId":"...","parentId":null}]}],"pinPageIds":[],"pinReason":""}',
+  ].join('\n');
+
+  const userPrompt = [
+    input.instruction?.trim() ? `用户特别要求：${input.instruction.trim()}\n\n` : '',
+    `当前笔记本全部 ${sectionOverview.length} 个分节概览：\n${JSON.stringify(sectionOverview)}\n\n`,
+    `需要整理页面排序与父子层级的分节详情：\n${JSON.stringify(targetSectionsPayload)}`,
+  ].join('');
+
+  const res = await callAiCompletion({
+    config: input.config,
+    apiKey: input.apiKey,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+    temperature: 0.2,
+    signal: input.signal,
+  });
+
+  const parsed = extractJsonFromAiText<RawStructureOrganizeResult>(res.content);
+  return buildStructurePlanFromResult({
+    result: parsed,
+    notebookId: input.currentNotebookId,
+    sections: input.sections,
+    pages: input.pages,
+    unlockedIds: input.unlockedIds,
+    targetSectionIds,
+    includeSectionOrder: input.includeSectionOrder !== false,
+    scannedPages: unlockedPages.length,
+    skippedLocked,
+  });
+}

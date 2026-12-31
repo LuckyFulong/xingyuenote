@@ -52,6 +52,7 @@ import {
   runDiscoverLinksWorkflow,
   runMergePagesWorkflow,
   runSmartClassifyWorkflow,
+  runStructureOrganizeWorkflow,
   type SinglePagePreset,
   type WorkflowProgress,
 } from './workflows';
@@ -92,6 +93,9 @@ export function AiPanel() {
   const deleteBlock = useStore((s) => s.deleteBlock);
   const createPage = useStore((s) => s.createPage);
   const createSection = useStore((s) => s.createSection);
+  const renameSection = useStore((s) => s.renameSection);
+  const reorderSections = useStore((s) => s.reorderSections);
+  const applySectionPageStructure = useStore((s) => s.applySectionPageStructure);
   const renamePage = useStore((s) => s.renamePage);
   const addTextBlock = useStore((s) => s.addTextBlock);
   const updatePageTags = useStore((s) => s.updatePageTags);
@@ -653,6 +657,30 @@ export function AiPanel() {
           createdSectionsByKey.set(action.tempKey, secId);
           executed += 1;
         }
+      } else if (action.kind === 'rename_section') {
+        const prevSec = useStore.getState().sections.find((s) => s.id === action.sectionId);
+        if (prevSec) {
+          undoRecord.sectionNames = [...(undoRecord.sectionNames ?? []), { id: prevSec.id, prevName: prevSec.name }];
+          renameSection(action.sectionId, action.newName);
+          executed += 1;
+        }
+      } else if (action.kind === 'reorder_sections') {
+        const prevIds = useStore.getState().sections
+          .filter((s) => s.notebookId === action.notebookId)
+          .sort((a, b) => a.order - b.order)
+          .map((s) => s.id);
+        if (reorderSections(action.notebookId, action.orderedSectionIds)) {
+          undoRecord.sectionOrders = [...(undoRecord.sectionOrders ?? []), { notebookId: action.notebookId, prevOrderedIds: prevIds }];
+          executed += 1;
+        }
+      } else if (action.kind === 'organize_section_tree') {
+        const prevEntries = useStore.getState().pages
+          .filter((p) => p.sectionId === action.sectionId)
+          .map((p) => ({ pageId: p.id, parentId: p.parentId ?? null, order: p.order }));
+        if (applySectionPageStructure(action.sectionId, action.entries)) {
+          undoRecord.pageTrees = [...(undoRecord.pageTrees ?? []), { sectionId: action.sectionId, prevEntries }];
+          executed += 1;
+        }
       } else if (action.kind === 'reflow_layout') {
         if (action.updates.length > 0) {
           pushSnapshot(`AI 重排（${action.mode}）`);
@@ -796,6 +824,9 @@ export function AiPanel() {
       || undoRecord.pageTags?.length
       || undoRecord.pageSections?.length
       || undoRecord.pageTitles?.length
+      || undoRecord.sectionNames?.length
+      || undoRecord.sectionOrders?.length
+      || undoRecord.pageTrees?.length
       || undoRecord.pagePins?.length
       || undoRecord.pageFavorites?.length
       || undoRecord.addedBlockIds?.length,
@@ -809,6 +840,21 @@ export function AiPanel() {
     if (lastUndoBatch.blockPositions?.length) {
       for (const prev of lastUndoBatch.blockPositions) {
         updateBlock(prev.id, { x: prev.x, y: prev.y, width: prev.width }, { history: false });
+      }
+    }
+    if (lastUndoBatch.sectionNames?.length) {
+      for (const prev of lastUndoBatch.sectionNames) {
+        renameSection(prev.id, prev.prevName);
+      }
+    }
+    if (lastUndoBatch.sectionOrders?.length) {
+      for (const prev of lastUndoBatch.sectionOrders) {
+        reorderSections(prev.notebookId, prev.prevOrderedIds);
+      }
+    }
+    if (lastUndoBatch.pageTrees?.length) {
+      for (const prev of lastUndoBatch.pageTrees) {
+        applySectionPageStructure(prev.sectionId, prev.prevEntries);
       }
     }
     if (lastUndoBatch.pageTags?.length) {
@@ -1425,6 +1471,7 @@ export function AiPanel() {
             onRunSinglePreset={handleRunSinglePreset}
             onProposeReflow={handleProposeReflow}
             onRunClassify={(ids) => void runCrossWorkflow(runSmartClassifyWorkflow, ids)}
+            onRunStructureOrganize={(ids) => void runCrossWorkflow((base) => runStructureOrganizeWorkflow({ ...base, instruction: topicHint }), ids)}
             onRunMerge={(ids) => void runCrossWorkflow((base) => runMergePagesWorkflow({ ...base, instruction: topicHint }), ids)}
             onRunDeepOverview={(ids) => void runCrossWorkflow((base) => runDeepOverviewWorkflow({ ...base, topic: topicHint }), ids)}
             onRunTodoDigest={(ids) => void runCrossWorkflow((base) => runCrossPageTodoDigestWorkflow({ ...base, focusNote: topicHint }), ids)}

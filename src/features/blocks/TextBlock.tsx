@@ -1957,6 +1957,67 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
   };
 
   useEffect(() => {
+    if (!imageSel || isReadOnly) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const blockedSelector = 'input, textarea, select, [role="dialog"], .dialog-backdrop, .context-menu, .popover, .find-bar, .search-panel';
+      if (target?.closest(blockedSelector) || active?.closest(blockedSelector)) return;
+
+      const host = ref.current;
+      const img = imageSel.el;
+      if (!host || !host.contains(img)) {
+        setImageSel(null);
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      useStore.getState().pushSnapshot('structure');
+      const parent = img.parentElement;
+      const nextSibling = img.nextSibling;
+      const prevSibling = img.previousSibling;
+      img.remove();
+      setImageSel(null);
+
+      if (parent && parent !== host && host.contains(parent) && parent.childNodes.length === 0) {
+        parent.appendChild(document.createElement('br'));
+      }
+      if (isVisuallyEmpty(host.innerHTML)) {
+        host.innerHTML = '<p><br></p>';
+      }
+
+      lastWritten.current = serialize(host);
+      updateBlock(block.id, { html: lastWritten.current }, { history: false });
+
+      const sel = window.getSelection();
+      if (sel) {
+        const range = document.createRange();
+        if (nextSibling && host.contains(nextSibling)) {
+          range.setStartBefore(nextSibling);
+        } else if (prevSibling && host.contains(prevSibling)) {
+          range.setStartAfter(prevSibling);
+        } else if (parent && host.contains(parent)) {
+          range.selectNodeContents(parent);
+          range.collapse(false);
+        } else {
+          range.selectNodeContents(host);
+          range.collapse(false);
+        }
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [imageSel, isReadOnly, block.id, updateBlock]);
+
+  useEffect(() => {
     if (!imageSel) return;
     const onDown = (event: PointerEvent) => {
       const target = event.target as HTMLElement;
@@ -2131,6 +2192,36 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
       setActiveCallout((prev) => (prev === null ? prev : null));
     }
   };
+
+  useEffect(() => {
+    const pre = activeCode?.el;
+    const wrap = wrapRef.current;
+    if (!pre || !wrap || typeof ResizeObserver === 'undefined') return;
+    const sync = () => {
+      if (!pre.isConnected || !wrap.isConnected) return;
+      const scale = mobile ? 1 : useStore.getState().zoom || 1;
+      const wrapRect = wrap.getBoundingClientRect();
+      const r = pre.getBoundingClientRect();
+      setActiveCode((prev) => {
+        if (!prev || prev.el !== pre) return prev;
+        const top = (r.top - wrapRect.top) / scale;
+        const left = (r.left - wrapRect.left) / scale;
+        const width = r.width / scale;
+        if (
+          Math.abs(prev.top - top) < 0.5
+          && Math.abs(prev.left - left) < 0.5
+          && Math.abs(prev.width - width) < 0.5
+        ) {
+          return prev;
+        }
+        return { ...prev, top, left, width };
+      });
+    };
+    const observer = new ResizeObserver(sync);
+    observer.observe(pre);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [activeCode?.el, mobile]);
 
   const unwrapCallout = (callout: HTMLElement) => {
     const host = ref.current;

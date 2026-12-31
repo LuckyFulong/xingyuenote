@@ -1175,6 +1175,27 @@ kbd {
   border-radius: 6px;
 }
 
+.section-tab.is-dragging,
+.section-row.is-dragging {
+  opacity: 0.45;
+}
+
+.section-tab.drop-before {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.section-tab.drop-after {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
+.section-row.drop-before {
+  box-shadow: inset 0 2.5px 0 var(--accent);
+}
+
+.section-row.drop-after {
+  box-shadow: inset 0 -2.5px 0 var(--accent);
+}
+
 /* generic inline input */
 .inline-edit-input {
   border: 1px solid var(--accent);
@@ -1914,12 +1935,12 @@ kbd {
   height: 15px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   border-radius: 6px 6px 0 0;
   background: transparent;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.12s;
+  transition: opacity 0.12s, background 0.12s;
   z-index: 3;
   user-select: none;
   cursor: grab;
@@ -1932,20 +1953,8 @@ kbd {
   pointer-events: auto;
 }
 
-.move-bar-grip {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 15px;
-  border-radius: 4px;
-  color: var(--text-tertiary);
-  opacity: 0.55;
-  pointer-events: none;
-  transition: opacity 0.12s, color 0.12s;
-}
-
-.move-bar-grip svg {
-  transform: rotate(90deg);
+.block:not(.is-position-locked) .move-bar:hover {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 
 .block.is-position-locked .move-bar {
@@ -1956,13 +1965,8 @@ kbd {
   color: var(--accent-ink);
 }
 
-.block:hover .move-bar-grip {
-  opacity: 0.85;
-  color: var(--text-secondary);
-}
-
-body.is-dragging .move-bar-grip {
-  opacity: 1;
+body.is-dragging .block:not(.is-position-locked) .move-bar {
+  cursor: grabbing;
 }
 
 .move-bar-actions {
@@ -6474,7 +6478,8 @@ body.has-format-painter .cell-editable {
   font-family: ui-monospace, 'Cascadia Code', Consolas, 'Courier New', monospace;
   font-size: 13px;
   line-height: 1.55;
-  overflow-x: auto;
+  max-width: 100%;
+  overflow-x: hidden;
   tab-size: 2;
 }
 
@@ -6484,7 +6489,9 @@ body.has-format-painter .cell-editable {
   background: transparent;
   border: none;
   padding: 0;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   display: block;
 }
 

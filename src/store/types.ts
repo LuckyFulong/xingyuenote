@@ -157,7 +157,7 @@ export interface EditorState {
 
   // structure
   createNotebook: (name?: string) => string;
-  createSection: (name?: string, options?: { silent?: boolean; skipDefaultPage?: boolean }) => string;
+  createSection: (name?: string, options?: { silent?: boolean; skipDefaultPage?: boolean; notebookId?: string }) => string;
   createPage: (sectionId?: string, title?: string, options?: { silent?: boolean }) => string;
   createSubPage: (parentId: string, title?: string, options?: { silent?: boolean }) => string;
   setPageCollapsed: (id: string, collapsed: boolean) => void;
@@ -167,10 +167,21 @@ export interface EditorState {
     targetParentId: string | null;
     index: number;
   }) => boolean;
+  movePages: (params: {
+    pageIds: string[];
+    targetSectionId: string;
+    targetParentId: string | null;
+    index: number;
+  }) => number;
   renameNotebook: (id: string, name: string) => void;
   renameSection: (id: string, name: string) => void;
   moveSectionToNotebook: (sectionId: string, targetNotebookId: string) => boolean;
   reorderSection: (sectionId: string, direction: 'prev' | 'next') => boolean;
+  reorderSections: (notebookId: string, orderedSectionIds: string[]) => boolean;
+  applySectionPageStructure: (
+    sectionId: string,
+    entries: Array<{ pageId: string; parentId: string | null; order: number }>,
+  ) => boolean;
   setSectionColor: (id: string, color: string) => void;
   setSectionDefaultTemplate: (id: string, templateId: string | undefined) => void;
   renamePage: (id: string, title: string) => void;

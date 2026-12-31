@@ -93,6 +93,15 @@ export function ContextMenu({
   }, [position.ready]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const activeTag = document.activeElement?.tagName;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+      return;
+    }
     const list = items();
     if (list.length === 0) return;
     const index = list.indexOf(document.activeElement as HTMLElement);
@@ -189,10 +198,12 @@ export function ContextMenu({
 export function ContextSubmenu({
   label,
   icon,
+  className,
   children,
 }: {
   label: string;
   icon?: React.ReactNode;
+  className?: string;
   children: React.ReactNode;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -213,7 +224,7 @@ export function ContextSubmenu({
     closeTimerRef.current = window.setTimeout(() => {
       setOpen(false);
       closeTimerRef.current = null;
-    }, 150);
+    }, 180);
   }, [clearCloseTimer]);
 
   const positionSubmenu = useCallback(() => {
@@ -229,12 +240,21 @@ export function ContextSubmenu({
       ? rect.right + 2
       : Math.max(pad, rect.left - width - 2);
     const top = Math.min(Math.max(pad, rect.top - 4), Math.max(pad, window.innerHeight - height - pad));
-    setPos({ left, top, ready: true });
+    setPos((current) =>
+      current.left === left && current.top === top && current.ready
+        ? current
+        : { left, top, ready: true },
+    );
   }, []);
 
   useLayoutEffect(() => {
     if (!open) return;
     positionSubmenu();
+    const el = subRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(positionSubmenu);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [open, positionSubmenu]);
 
   useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
@@ -279,7 +299,7 @@ export function ContextSubmenu({
       {open && createPortal(
         <div
           ref={subRef}
-          className="context-menu is-portal is-submenu"
+          className={`context-menu is-portal is-submenu ${className ?? ''}`.trim()}
           role="menu"
           aria-label={label}
           style={{

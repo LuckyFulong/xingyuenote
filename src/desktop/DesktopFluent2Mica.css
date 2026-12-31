@@ -1530,21 +1530,11 @@
 .move-bar {
   background: transparent;
   height: 15px;
-  transition: opacity 0.18s var(--f2d-ease);
+  transition: opacity 0.18s var(--f2d-ease), background 0.16s var(--f2d-ease);
 }
 
-.move-bar-grip {
-  width: 34px;
-  height: 13px;
-  border-radius: var(--f2d-radius-pill);
-  transition: opacity 0.18s ease, color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
-}
-
-.block:hover .move-bar-grip,
-.block:focus-within .move-bar-grip,
-.block.solo-selected .move-bar-grip {
-  background: var(--f2d-card);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08), 0 0 0 1px var(--f2d-stroke);
+.block:not(.is-position-locked) .move-bar:hover {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 
 .move-bar-actions {

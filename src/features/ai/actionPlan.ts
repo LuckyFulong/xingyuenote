@@ -44,6 +44,36 @@ export type AiProposalAction =
     }
   | {
       id: string;
+      kind: 'rename_section';
+      label: string;
+      detail: string;
+      checked: boolean;
+      sectionId: string;
+      oldName: string;
+      newName: string;
+    }
+  | {
+      id: string;
+      kind: 'reorder_sections';
+      label: string;
+      detail: string;
+      checked: boolean;
+      notebookId: string;
+      orderedSectionIds: string[];
+      previewNames: string[];
+    }
+  | {
+      id: string;
+      kind: 'organize_section_tree';
+      label: string;
+      detail: string;
+      checked: boolean;
+      sectionId: string;
+      sectionName: string;
+      entries: Array<{ pageId: string; parentId: string | null; order: number }>;
+    }
+  | {
+      id: string;
       kind: 'rename_page';
       label: string;
       detail: string;
@@ -117,6 +147,12 @@ export interface AiUndoBatchRecord {
   pageTags?: { id: string; prevTags: string[] | undefined }[];
   pageSections?: { id: string; prevSectionId: string }[];
   pageTitles?: { id: string; prevTitle: string }[];
+  sectionNames?: { id: string; prevName: string }[];
+  sectionOrders?: { notebookId: string; prevOrderedIds: string[] }[];
+  pageTrees?: {
+    sectionId: string;
+    prevEntries: Array<{ pageId: string; parentId: string | null; order: number }>;
+  }[];
   pagePins?: { id: string; prevPinned: boolean }[];
   pageFavorites?: { id: string; prevFavorite: boolean }[];
   addedBlockIds?: string[];

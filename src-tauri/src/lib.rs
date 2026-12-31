@@ -16,6 +16,7 @@ mod clipper_server;
 mod import_fs;
 mod lan_sync;
 mod local_sync;
+mod mcp_server;
 mod net_proxy;
 mod ocr;
 mod oauth_loopback;
@@ -31,6 +32,12 @@ use clipper_server::{
     PendingWebClip, CLIPPER_EXTENSION_ID,
 };
 use lan_sync::{start_lan_sync_thread, LanSyncState, LanSyncStatus};
+use mcp_server::{
+    mcp_config_file_path, start_mcp_server_thread, McpBridgeState, McpServerStatus,
+    PendingMcpRequest,
+};
+
+const MCP_PENDING_EVENT: &str = "mynote-mcp-pending";
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 const REQUEST_TIMEOUT_SECS: u64 = 30;
@@ -1316,6 +1323,7 @@ struct DesktopIntegrationState {
     suppress_initial_show: AtomicBool,
     clipper: Arc<ClipperBridgeState>,
     lan_sync: Arc<LanSyncState>,
+    mcp: Arc<McpBridgeState>,
 }
 
 const AUTOSTART_ARG: &str = "--autostart";
@@ -1337,6 +1345,7 @@ impl Default for DesktopIntegrationState {
             suppress_initial_show: AtomicBool::new(false),
             clipper: Arc::new(ClipperBridgeState::default()),
             lan_sync: Arc::new(LanSyncState::default()),
+            mcp: Arc::new(McpBridgeState::default()),
         }
     }
 }
@@ -1876,6 +1885,67 @@ fn resolve_web_clip_request(
     state.clipper.resolve_clip(&request_id, result);
 }
 
+fn spawn_mcp_if_enabled(app: &AppHandle, mcp: Arc<McpBridgeState>) {
+    if !mcp.is_enabled() {
+        return;
+    }
+    let app_for_mcp = app.clone();
+    start_mcp_server_thread(mcp, move || {
+        let _ = app_for_mcp.emit(MCP_PENDING_EVENT, ());
+    });
+}
+
+#[tauri::command]
+fn get_mcp_server_status(state: State<'_, DesktopIntegrationState>) -> McpServerStatus {
+    state.mcp.status()
+}
+
+#[tauri::command]
+fn set_mcp_server_config(
+    app: AppHandle,
+    state: State<'_, DesktopIntegrationState>,
+    enabled: bool,
+    allow_write: bool,
+) -> McpServerStatus {
+    state.mcp.set_config(enabled, allow_write);
+    if enabled {
+        spawn_mcp_if_enabled(&app, Arc::clone(&state.mcp));
+        std::thread::sleep(Duration::from_millis(80));
+    } else {
+        std::thread::sleep(Duration::from_millis(120));
+    }
+    state.mcp.status()
+}
+
+#[tauri::command]
+fn rotate_mcp_token(state: State<'_, DesktopIntegrationState>) -> McpServerStatus {
+    let _ = state.mcp.rotate_token();
+    state.mcp.status()
+}
+
+#[tauri::command]
+fn update_mcp_frontend_state(
+    state: State<'_, DesktopIntegrationState>,
+    ready: bool,
+    demo_mode: bool,
+) {
+    state.mcp.set_frontend_state(ready, demo_mode);
+}
+
+#[tauri::command]
+fn take_pending_mcp_requests(state: State<'_, DesktopIntegrationState>) -> Vec<PendingMcpRequest> {
+    state.mcp.take_pending_requests()
+}
+
+#[tauri::command]
+fn resolve_mcp_request(
+    state: State<'_, DesktopIntegrationState>,
+    request_id: String,
+    result: serde_json::Value,
+) {
+    state.mcp.resolve_request(&request_id, result);
+}
+
 fn resolve_bundled_clipper_extension_source(app: &AppHandle) -> Option<PathBuf> {
     if let Ok(resource_dir) = app.path().resource_dir() {
         let candidate = resource_dir.join("browser-extension");
@@ -2292,6 +2362,15 @@ pub fn run() {
                     start_lan_sync_thread(app.handle().clone(), lan);
                 }
             }
+            {
+                let mcp = Arc::clone(&app.state::<DesktopIntegrationState>().mcp);
+                if let Ok(app_data_dir) = app.path().app_data_dir() {
+                    mcp.load_config(mcp_config_file_path(&app_data_dir));
+                }
+                if mcp.is_enabled() {
+                    spawn_mcp_if_enabled(app.handle(), mcp);
+                }
+            }
             if !silent_autostart {
                 let app_handle = app.handle().clone();
                 std::thread::spawn(move || {
@@ -2413,6 +2492,12 @@ pub fn run() {
             update_clipper_catalog,
             take_pending_web_clips,
             resolve_web_clip_request,
+            get_mcp_server_status,
+            set_mcp_server_config,
+            rotate_mcp_token,
+            update_mcp_frontend_state,
+            take_pending_mcp_requests,
+            resolve_mcp_request,
             get_bundled_clipper_extension_info,
             open_bundled_clipper_extension_dir,
             get_lan_sync_status,

@@ -7,6 +7,7 @@ import {
   insertCalloutBox,
   insertCodeBlock,
   insertHorizontalRule,
+  insertToggleBox,
   toggleBlockquote,
 } from './editor';
 import { createTodoMarker, dispatchStructuralInput, placeCaretAfterTodo } from './todoMarker';
@@ -144,6 +145,19 @@ export function tryApplyMarkdownSpaceRule(host: HTMLElement): boolean {
     p.innerHTML = '<br>';
     bq.appendChild(p);
     return clearLineWithRest(bq, p);
+  }
+
+  // Toggle box (collapsible): >>
+  if (prefix === '>>') {
+    const restFrag = suffixRange.extractContents();
+    line.innerHTML = '<br>';
+    if (restFrag.textContent?.trim()) line.textContent = restFrag.textContent;
+    const r = document.createRange();
+    r.selectNodeContents(line);
+    if (!restFrag.textContent?.trim()) r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    return insertToggleBox();
   }
 
   // Callout: !>

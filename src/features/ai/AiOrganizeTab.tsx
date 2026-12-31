@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowSort24Regular,
   CheckmarkCircle24Regular,
   DocumentText24Regular,
   Grid24Regular,
@@ -44,6 +45,7 @@ export interface AiOrganizeTabProps {
   onRunSinglePreset: (preset: SinglePagePreset) => void;
   onProposeReflow: () => void;
   onRunClassify: (targetPageIds: string[]) => void;
+  onRunStructureOrganize: (targetPageIds: string[]) => void;
   onRunMerge: (targetPageIds: string[]) => void;
   onRunDeepOverview: (targetPageIds: string[]) => void;
   onRunTodoDigest: (targetPageIds: string[]) => void;
@@ -77,6 +79,7 @@ export function AiOrganizeTab({
   onRunSinglePreset,
   onProposeReflow,
   onRunClassify,
+  onRunStructureOrganize,
   onRunMerge,
   onRunDeepOverview,
   onRunTodoDigest,
@@ -365,6 +368,19 @@ export function AiOrganizeTab({
             <div className="ai-org-row-text">
               <strong>智能归类、打标与命名</strong>
               <small>优先复用已有分节与标签，补齐标题；新建分节/新标签默认不勾选</small>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="ai-org-row-btn"
+            disabled={busy || !configured || targetPageIds.length === 0}
+            onClick={() => onRunStructureOrganize(targetPageIds)}
+          >
+            <FluentIcon icon={ArrowSort24Regular} size={15} />
+            <div className="ai-org-row-text">
+              <strong>目录与分区结构整理（不改正文）</strong>
+              <small>重命名模糊分节、重排分节顺序、整理页面排序与父子层级（支持一键撤销）</small>
             </div>
           </button>
 

@@ -4,7 +4,6 @@ import {
   Dismiss24Regular,
   LockClosed24Regular,
   LockOpen24Regular,
-  ReOrderDotsVertical24Regular,
 } from '@fluentui/react-icons';
 import { FluentIcon } from '../../shared/ui/FluentIcon';
 import { useStore } from '../../store';
@@ -132,6 +131,16 @@ export const BlockView = memo(function BlockView({
       onStartMove(event, block.id, true);
       return;
     }
+    if (
+      block.type !== 'text'
+      && block.type !== 'table'
+      && !(event.target instanceof Element && event.target.closest('input, textarea, select, button'))
+    ) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && !rootRef.current?.contains(active)) {
+        active.blur();
+      }
+    }
     handleSelect(event);
   };
 
@@ -194,15 +203,14 @@ export const BlockView = memo(function BlockView({
       }}
       onPointerDown={handlePointerDown}
     >
-      {/* OneNote's move bar: the only place a drag moves the container, so a
-          drag inside the text keeps meaning "select this text". The whole bar
-          is grabbable, not just the grip in the middle. */}
+      {/* OneNote-style move bar: the entire top strip moves the container, so a
+          drag inside the text keeps meaning "select this text". */}
       {!readMode && (
       <div
           className="move-bar"
           contentEditable={false}
-          title={block.positionLocked ? '位置已锁定（右键更多操作）' : '拖动移动（右键更多操作）'}
-          aria-label={block.positionLocked ? '位置已锁定' : '拖动移动区块'}
+          title={block.positionLocked ? '位置已锁定（右键更多操作）' : '拖动顶部移动（右键更多操作）'}
+          aria-label={block.positionLocked ? '位置已锁定' : '拖动顶部移动区块'}
           data-movable={!block.positionLocked}
           onPointerDown={(event) => {
             const toggleMod = event.ctrlKey || event.metaKey || event.shiftKey;
@@ -216,10 +224,6 @@ export const BlockView = memo(function BlockView({
             onStartMove(event, block.id, toggleMod && isSelected ? 'toggle' : false);
           }}
         >
-        <span className="move-bar-grip">
-          <FluentIcon icon={ReOrderDotsVertical24Regular} size={13} />
-          <span className="toolbar-visually-hidden">拖动移动</span>
-        </span>
         <div
           className="move-bar-actions"
           onPointerDown={(e) => e.stopPropagation()}

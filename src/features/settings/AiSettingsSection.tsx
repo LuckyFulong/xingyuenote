@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AppSelect } from '../../shared/ui/AppSelect';
+import { isTauriRuntime, tauriInvoke } from '../../platform';
 import { useStore } from '../../store';
 import {
   AI_PROVIDER_PRESETS,
@@ -10,6 +11,7 @@ import {
   saveAiApiKey,
   saveAiConfig,
 } from '../ai/config';
+import { buildMcpClientConfigJson, type McpServerStatus } from '../ai/mcpBridge';
 import { fetchAiModels } from '../ai/provider';
 import type { AiProviderConfig, AiThinkingEffort } from '../ai/types';
 
@@ -29,6 +31,65 @@ export function AiSettingsSection() {
   const [modelFilter, setModelFilter] = useState('');
   const [manualModel, setManualModel] = useState('');
   const [showAllModels, setShowAllModels] = useState(false);
+
+  // Local MCP Server state (Desktop Tauri only)
+  const isDesktop = isTauriRuntime();
+  const [mcpStatus, setMcpStatus] = useState<McpServerStatus | null>(null);
+  const [mcpBusy, setMcpBusy] = useState(false);
+  const [showMcpToken, setShowMcpToken] = useState(false);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    void tauriInvoke<McpServerStatus>('get_mcp_server_status')
+      .then(setMcpStatus)
+      .catch(() => {});
+  }, [isDesktop]);
+
+  const updateMcpConfig = async (enabled: boolean, allowWrite: boolean) => {
+    if (!isDesktop || mcpBusy) return;
+    setMcpBusy(true);
+    try {
+      const next = await tauriInvoke<McpServerStatus>('set_mcp_server_config', {
+        enabled,
+        allowWrite,
+      });
+      setMcpStatus(next);
+      if (enabled && next.running && next.endpoint) {
+        notify(`本地 MCP 服务已启动（${next.endpoint}）`);
+      } else if (!enabled) {
+        notify('已关闭本地 MCP 服务');
+      } else if (next.lastError) {
+        notify(next.lastError);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '更新 MCP 服务状态失败');
+    } finally {
+      setMcpBusy(false);
+    }
+  };
+
+  const handleRotateMcpToken = async () => {
+    if (!isDesktop || mcpBusy) return;
+    setMcpBusy(true);
+    try {
+      const next = await tauriInvoke<McpServerStatus>('rotate_mcp_token');
+      setMcpStatus(next);
+      notify('已重置 MCP 访问令牌，请同步更新外部 AI 工具里的配置');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '重置令牌失败');
+    } finally {
+      setMcpBusy(false);
+    }
+  };
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify(`已复制${label}`);
+    } catch {
+      notify(`复制${label}失败，请手动选中复制`);
+    }
+  };
 
   const selectedPreset = AI_PROVIDER_PRESETS.find((p) => p.id === config.id) ?? AI_PROVIDER_PRESETS[AI_PROVIDER_PRESETS.length - 1];
   const configured = isAiConfigured(config, apiKey);
@@ -520,6 +581,148 @@ export function AiSettingsSection() {
           </span>
         </div>
       </div>
+
+      {isDesktop && (
+        <div
+          style={{
+            marginTop: 18,
+            padding: 14,
+            borderRadius: 10,
+            border: '1px solid var(--stroke)',
+            background: 'var(--bg-panel)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div>
+              <h4 style={{ margin: 0, fontSize: 14, fontWeight: 620 }}>本地 MCP 通道（外部 AI 工具接入）</h4>
+              <p className="setting-note" style={{ margin: '4px 0 0', fontSize: 12 }}>
+                开启后，Antigravity、Cursor、Cherry Studio、VS Code 等支持 Streamable HTTP MCP 的外部 AI 工具可直接检索、阅读并整理你的星月笔记（仅本机 <code>127.0.0.1</code> 可访问，需 Bearer Token 鉴权）。
+              </p>
+            </div>
+            <span
+              style={{
+                fontSize: 12,
+                padding: '3px 9px',
+                borderRadius: 999,
+                background: mcpStatus?.running ? 'color-mix(in srgb, #107c10 14%, transparent)' : 'var(--hover)',
+                color: mcpStatus?.running ? '#107c10' : 'var(--text-secondary)',
+                fontWeight: 600,
+              }}
+            >
+              {mcpStatus?.running ? `运行中 · 端口 ${mcpStatus.port}` : '已关闭'}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 550 }}>启用本地 MCP 服务</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                默认关闭；仅在桌面端运行时监听本机回环地址，关闭后立即停止端口监听
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(mcpStatus?.enabled)}
+              aria-label="启用本地 MCP 服务"
+              className={`switch ${mcpStatus?.enabled ? 'is-on' : ''}`}
+              disabled={mcpBusy || !mcpStatus}
+              onClick={() => void updateMcpConfig(!mcpStatus?.enabled, Boolean(mcpStatus?.allowWrite))}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 550 }}>允许外部 AI 整理结构与新建笔记</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                关闭时为「仅只读检索（5 个只读工具）」；开启后开放分节/页面重命名、排序、父子层级、打标、建页与追加（加密分区始终强制屏蔽，且绝不提供永久删除）
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(mcpStatus?.allowWrite)}
+              aria-label="允许外部 AI 整理结构与新建笔记"
+              className={`switch ${mcpStatus?.allowWrite ? 'is-on' : ''}`}
+              disabled={mcpBusy || !mcpStatus}
+              onClick={() => void updateMcpConfig(Boolean(mcpStatus?.enabled), !mcpStatus?.allowWrite)}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
+
+          {mcpStatus?.lastError && (
+            <p className="setting-note" style={{ margin: 0, color: '#c42b1c', fontSize: 12 }}>
+              {mcpStatus.lastError}
+            </p>
+          )}
+
+          {mcpStatus && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4, borderTop: '1px solid var(--stroke)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5 }}>
+                <span style={{ color: 'var(--text-secondary)' }}>服务地址：</span>
+                <code>{mcpStatus.endpoint ?? 'http://127.0.0.1:27225/mcp'}</code>
+                {mcpStatus.lastToolName && (
+                  <span style={{ color: 'var(--text-tertiary)', marginLeft: 'auto', fontSize: 11.5 }}>
+                    最近调用：{mcpStatus.lastToolName}
+                  </span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  type={showMcpToken ? 'text' : 'password'}
+                  readOnly
+                  value={mcpStatus.token}
+                  aria-label="MCP 访问令牌"
+                  style={{ ...inputStyle, flex: '1 1 220px', fontFamily: 'Consolas, monospace', fontSize: 12 }}
+                />
+                <button type="button" className="btn compact" onClick={() => setShowMcpToken((v) => !v)}>
+                  {showMcpToken ? '隐藏令牌' : '显示令牌'}
+                </button>
+                <button
+                  type="button"
+                  className="btn compact"
+                  onClick={() => void copyText(mcpStatus.token, ' MCP 令牌')}
+                >
+                  复制令牌
+                </button>
+                <button
+                  type="button"
+                  className="btn compact"
+                  disabled={mcpBusy}
+                  onClick={() => void handleRotateMcpToken()}
+                >
+                  重置令牌
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn primary compact"
+                  onClick={() =>
+                    void copyText(
+                      buildMcpClientConfigJson(mcpStatus.endpoint ?? 'http://127.0.0.1:27225/mcp', mcpStatus.token),
+                      ' MCP 客户端配置 JSON',
+                    )
+                  }
+                >
+                  一键复制 MCP 配置 JSON
+                </button>
+                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  直接粘贴到 Antigravity / Cursor / Cherry Studio / VS Code 的 MCP 配置中即可连接
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ExportContextSubmenu } from './ExportContextSubmenu';
+import { SectionMoveContextSubmenu } from './MoveContextSubmenu';
 import {
   Add24Regular,
-  ArrowLeft24Regular,
-  ArrowMove24Regular,
-  ArrowRight24Regular,
   CalendarLtr24Regular,
   CheckboxChecked24Regular,
   Checkmark24Regular,
@@ -40,15 +38,14 @@ function colorLabel(color: string): string {
 }
 
 export function SectionTabs() {
-  const notebooks = useStore((s) => s.notebooks);
   const sections = useStore((s) => s.sections);
   const currentNotebookId = useStore((s) => s.currentNotebookId);
   const currentSectionId = useStore((s) => s.currentSectionId);
   const selectSection = useStore((s) => s.selectSection);
   const createSection = useStore((s) => s.createSection);
   const renameSection = useStore((s) => s.renameSection);
-  const moveSectionToNotebook = useStore((s) => s.moveSectionToNotebook);
   const reorderSection = useStore((s) => s.reorderSection);
+  const reorderSections = useStore((s) => s.reorderSections);
   const deleteSection = useStore((s) => s.deleteSection);
   const setSectionColor = useStore((s) => s.setSectionColor);
   const unlockedIds = useStore((s) => s.unlockedIds);
@@ -63,8 +60,9 @@ export function SectionTabs() {
 
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [paletteFor, setPaletteFor] = useState<string | null>(null);
-  const [moveFor, setMoveFor] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [dragSectionId, setDragSectionId] = useState<string | null>(null);
+  const [reorderHint, setReorderHint] = useState<{ id: string; side: 'before' | 'after' } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -94,7 +92,6 @@ export function SectionTabs() {
 
   const openMenuAt = (section: Section, rect: DOMRect) => {
     setPaletteFor(null);
-    setMoveFor(null);
     setMenu({ section, x: rect.left, y: rect.bottom + 4 });
   };
 
@@ -113,14 +110,12 @@ export function SectionTabs() {
     event.preventDefault();
     event.stopPropagation();
     setPaletteFor(null);
-    setMoveFor(null);
     setMenu({ section, x: event.clientX, y: event.clientY });
   };
 
   const closeMenu = () => {
     setMenu(null);
     setPaletteFor(null);
-    setMoveFor(null);
   };
 
   return (
@@ -132,11 +127,14 @@ export function SectionTabs() {
             role="tab"
             aria-selected={section.id === currentSectionId}
             tabIndex={section.id === currentSectionId ? 0 : -1}
+            draggable={renamingId !== section.id && list.length > 1}
             className={`section-tab ${section.id === currentSectionId ? 'is-active' : ''} ${
               dropTarget === section.id ? 'drop-target' : ''
+            } ${dragSectionId === section.id ? 'is-dragging' : ''} ${
+              reorderHint?.id === section.id ? (reorderHint.side === 'before' ? 'drop-before' : 'drop-after') : ''
             }`}
             style={{ ['--tab-color' as string]: section.color }}
-            title={`${section.name}（右键可重命名或改颜色）`}
+            title={`${section.name}（可拖动排序，双击重命名，右键更多）`}
             onClick={() => {
               if (longPressed.current) {
                 longPressed.current = false;
@@ -145,6 +143,23 @@ export function SectionTabs() {
               selectSection(section.id);
             }}
             onContextMenu={(event) => openMenu(event, section)}
+            onDragStart={(event) => {
+              if (renamingId === section.id) {
+                event.preventDefault();
+                return;
+              }
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('application/x-mynote-section-reorder', section.id);
+              event.dataTransfer.setData('text/plain', section.name);
+              setDragSectionId(section.id);
+              setReorderHint(null);
+              closeMenu();
+            }}
+            onDragEnd={() => {
+              setDragSectionId(null);
+              setReorderHint(null);
+              setDropTarget(null);
+            }}
             onPointerDown={(event) => {
               if (event.pointerType !== 'touch') return;
               longPressed.current = false;
@@ -176,15 +191,48 @@ export function SectionTabs() {
               }
             }}
             onDragOver={(event) => {
+              const isSectionDrag = Boolean(dragSectionId)
+                || event.dataTransfer.types.includes('application/x-mynote-section-reorder');
+              if (isSectionDrag) {
+                if (dragSectionId === section.id) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                const rect = event.currentTarget.getBoundingClientRect();
+                const side: 'before' | 'after' = event.clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+                setDropTarget(null);
+                setReorderHint((cur) => (cur?.id === section.id && cur.side === side ? cur : { id: section.id, side }));
+                return;
+              }
               if (!event.dataTransfer.types.includes('application/x-mynote-page-reorder')) return;
               event.preventDefault();
               event.dataTransfer.dropEffect = 'move';
               setDropTarget(section.id);
             }}
-            onDragLeave={() => setDropTarget((current) => (current === section.id ? null : current))}
+            onDragLeave={() => {
+              setDropTarget((current) => (current === section.id ? null : current));
+              setReorderHint((current) => (current?.id === section.id ? null : current));
+            }}
             onDrop={(event) => {
               event.preventDefault();
               setDropTarget(null);
+              const draggedSecId = event.dataTransfer.getData('application/x-mynote-section-reorder') || dragSectionId;
+              const activeHint = reorderHint;
+              setDragSectionId(null);
+              setReorderHint(null);
+              if (draggedSecId) {
+                if (draggedSecId === section.id || !currentNotebookId) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                const side = activeHint?.id === section.id
+                  ? activeHint.side
+                  : (event.clientX < rect.left + rect.width / 2 ? 'before' : 'after');
+                const ids = list.map((s) => s.id).filter((id) => id !== draggedSecId);
+                const targetIdx = ids.indexOf(section.id);
+                if (targetIdx === -1) return;
+                const insertAt = side === 'before' ? targetIdx : targetIdx + 1;
+                ids.splice(insertAt, 0, draggedSecId);
+                reorderSections(currentNotebookId, ids);
+                return;
+              }
               const pageId = event.dataTransfer.getData('application/x-mynote-page-reorder');
               if (!pageId) return;
               const state = useStore.getState();
@@ -318,64 +366,23 @@ export function SectionTabs() {
             >
               <FluentIcon icon={Edit24Regular} size={14} /> 重命名
             </button>
-            <button
-              className="menu-item"
-              onClick={() => {
-                setPaletteFor(null);
-                setMoveFor(moveFor === menu.section.id ? null : menu.section.id);
-              }}
-            >
-              <FluentIcon icon={ArrowMove24Regular} size={14} /> 移动分节
-            </button>
-            {moveFor === menu.section.id && (() => {
+            {(() => {
               const secIdx = list.findIndex((s) => s.id === menu.section.id);
-              const otherNotebooks = notebooks.filter((nb) => nb.id !== menu.section.notebookId);
               return (
-                <div className="menu-move-list">
-                  <button
-                    className="menu-item"
-                    disabled={secIdx <= 0}
-                    onClick={() => {
-                      reorderSection(menu.section.id, 'prev');
-                      closeMenu();
-                    }}
-                  >
-                    <FluentIcon icon={ArrowLeft24Regular} size={13} /> 向左移动
-                  </button>
-                  <button
-                    className="menu-item"
-                    disabled={secIdx === -1 || secIdx >= list.length - 1}
-                    onClick={() => {
-                      reorderSection(menu.section.id, 'next');
-                      closeMenu();
-                    }}
-                  >
-                    <FluentIcon icon={ArrowRight24Regular} size={13} /> 向右移动
-                  </button>
-                  {otherNotebooks.length > 0 && (
-                    <>
-                      <div className="menu-move-group-label">移动到其他笔记本</div>
-                      {otherNotebooks.map((nb) => (
-                        <button
-                          key={nb.id}
-                          className="menu-item"
-                          onClick={() => {
-                            moveSectionToNotebook(menu.section.id, nb.id);
-                            closeMenu();
-                          }}
-                        >
-                          {nb.name}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                </div>
+                <SectionMoveContextSubmenu
+                  section={menu.section}
+                  orientation="horizontal"
+                  canMovePrev={secIdx > 0}
+                  canMoveNext={secIdx !== -1 && secIdx < list.length - 1}
+                  onMovePrev={() => reorderSection(menu.section.id, 'prev')}
+                  onMoveNext={() => reorderSection(menu.section.id, 'next')}
+                  onClose={closeMenu}
+                />
               );
             })()}
             <button
               className="menu-item"
               onClick={() => {
-                setMoveFor(null);
                 setPaletteFor(paletteFor === menu.section.id ? null : menu.section.id);
               }}
             >

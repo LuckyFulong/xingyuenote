@@ -72,6 +72,47 @@ export function TrashSidebarPanel() {
   }, [structureTrash, query, kindFilter]);
 
   const activeItem = filtered.find((item) => item.id === trashFocusId) ?? filtered[0] ?? null;
+  const selectAllRef = useRef<HTMLInputElement>(null);
+
+  const filteredIds = useMemo(() => filtered.map((item) => item.id), [filtered]);
+  const selectedInFilteredCount = useMemo(
+    () => filteredIds.reduce((count, id) => count + (selected.has(id) ? 1 : 0), 0),
+    [filteredIds, selected],
+  );
+  const allFilteredSelected = filteredIds.length > 0 && selectedInFilteredCount === filteredIds.length;
+  const someFilteredSelected = selectedInFilteredCount > 0 && !allFilteredSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someFilteredSelected;
+    }
+  }, [someFilteredSelected]);
+
+  // Drop stale selected IDs when items are restored/purged
+  useEffect(() => {
+    const valid = new Set(structureTrash.map((item) => item.id));
+    setSelected((current) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of current) {
+        if (valid.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : current;
+    });
+  }, [structureTrash]);
+
+  const toggleSelectAllFiltered = () => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (allFilteredSelected) {
+        for (const id of filteredIds) next.delete(id);
+      } else {
+        for (const id of filteredIds) next.add(id);
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!trashOpen) return;
@@ -159,6 +200,35 @@ export function TrashSidebarPanel() {
               </button>
             ))}
           </div>
+          {filtered.length > 0 && (
+            <div className="trash-sidebar-select-all">
+              <label className="trash-select-all-label">
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  className="trash-check"
+                  checked={allFilteredSelected}
+                  onChange={toggleSelectAllFiltered}
+                  aria-label={allFilteredSelected ? '取消全选当前列表' : '全选当前列表'}
+                />
+                <span>
+                  {allFilteredSelected ? '取消全选' : '全选'}
+                  {selected.size > 0
+                    ? `（已选 ${selected.size} / 共 ${filtered.length}）`
+                    : `（共 ${filtered.length} 项）`}
+                </span>
+              </label>
+              {selected.size > 0 && (
+                <button
+                  type="button"
+                  className="trash-clear-sel-btn"
+                  onClick={() => setSelected(new Set())}
+                >
+                  清空选择
+                </button>
+              )}
+            </div>
+          )}
           {selected.size > 0 && (
             <div className="trash-sidebar-bulk">
               <button

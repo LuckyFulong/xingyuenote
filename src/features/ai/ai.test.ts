@@ -29,7 +29,17 @@ import {
   createAiImageRegistry,
   stripAiImageMetaNoise,
 } from './imageContext.ts';
-import { buildClassifyPlanFromResults, extractPageTodos, findCandidateLinkPairs } from './workflows.ts';
+import {
+  buildClassifyPlanFromResults,
+  buildStructurePlanFromResult,
+  extractPageTodos,
+  findCandidateLinkPairs,
+} from './workflows.ts';
+import {
+  buildMcpClientConfigJson,
+  executeMcpToolCall,
+  type McpStoreAdapter,
+} from './mcpBridge.ts';
 
 const samplePage: Page = {
   id: 'pg-1',
@@ -766,4 +776,256 @@ test('buildImageModeNotice, isVisionUnsupportedError, and buildMultimodalUserCon
   ]);
   assert.ok(Array.isArray(mm) && mm.length === 3);
   assert.equal(mm[2].type, 'image_url');
+});
+
+test('buildStructurePlanFromResult validates section renames, section order, subpage trees, cycle breaking, and locked safety', () => {
+  const secs: Section[] = [
+    { id: 's-vague', notebookId: 'nb-1', name: '新分区 1', color: '#0078d4', order: 0 },
+    { id: 's-clear', notebookId: 'nb-1', name: '电化学实验', color: '#107c10', order: 1 },
+    { id: 's-lock', notebookId: 'nb-1', name: '新分区 2', color: '#c42b1c', order: 2, lockHash: 'locked-hash' },
+  ];
+  const pgs: Page[] = [
+    { id: 'p-1', sectionId: 's-vague', title: '正扫与负扫补充', order: 1, createdAt: 1, updatedAt: 1 },
+    { id: 'p-2', sectionId: 's-vague', title: 'CV 原理总览', order: 2, createdAt: 2, updatedAt: 2 },
+    { id: 'p-3', sectionId: 's-vague', title: '循环检测页 A', order: 3, createdAt: 3, updatedAt: 3 },
+    { id: 'p-4', sectionId: 's-vague', title: '循环检测页 B', order: 4, createdAt: 4, updatedAt: 4 },
+  ];
+
+  const card = buildStructurePlanFromResult({
+    result: {
+      renameSections: [
+        { sectionId: 's-vague', newName: '电化学原理', reason: '内容均为循环伏安原理' },
+        { sectionId: 's-clear', newName: '实验日志', reason: '表述优化' },
+        { sectionId: 's-lock', newName: '试图改锁定分节', reason: '不应被允许' },
+      ],
+      sectionOrder: ['s-clear', 's-vague'],
+      sectionOrderReason: '实验优先于原理',
+      sectionTrees: [
+        {
+          sectionId: 's-vague',
+          reason: '总览前置并将补充归拢为子页',
+          pages: [
+            { pageId: 'p-2', parentId: null },
+            { pageId: 'p-1', parentId: 'p-2' },
+            // Deliberate cycle between p-3 and p-4 -> must be broken cleanly
+            { pageId: 'p-3', parentId: 'p-4' },
+            { pageId: 'p-4', parentId: 'p-3' },
+          ],
+        },
+      ],
+      pinPageIds: ['p-2'],
+      pinReason: '核心总览页',
+    },
+    notebookId: 'nb-1',
+    sections: secs,
+    pages: pgs,
+    unlockedIds: [],
+    targetSectionIds: new Set(['s-vague', 's-clear']),
+    includeSectionOrder: true,
+    scannedPages: 4,
+    skippedLocked: 1,
+  });
+
+  // Vague section rename defaults checked; clear section rename defaults unchecked; locked section ignored
+  const renameVague = card.actions.find((a) => a.kind === 'rename_section' && a.sectionId === 's-vague');
+  assert.equal(renameVague?.checked, true);
+  const renameClear = card.actions.find((a) => a.kind === 'rename_section' && a.sectionId === 's-clear');
+  assert.equal(renameClear?.checked, false);
+  assert.equal(card.actions.some((a) => a.kind === 'rename_section' && a.sectionId === 's-lock'), false);
+
+  // Section order keeps omitted locked section appended at end (zero loss)
+  const reorderSec = card.actions.find((a) => a.kind === 'reorder_sections');
+  assert.ok(reorderSec && reorderSec.kind === 'reorder_sections');
+  assert.deepEqual(reorderSec.orderedSectionIds, ['s-clear', 's-vague', 's-lock']);
+
+  // Page tree places p-2 first, p-1 under p-2, and breaks p-3 <-> p-4 cycle
+  const treeAct = card.actions.find((a) => a.kind === 'organize_section_tree');
+  assert.ok(treeAct && treeAct.kind === 'organize_section_tree');
+  const e2 = treeAct.entries.find((e) => e.pageId === 'p-2');
+  const e1 = treeAct.entries.find((e) => e.pageId === 'p-1');
+  const e3 = treeAct.entries.find((e) => e.pageId === 'p-3');
+  const e4 = treeAct.entries.find((e) => e.pageId === 'p-4');
+  assert.equal(e2?.parentId, null);
+  assert.equal(e2?.order, 1);
+  assert.equal(e1?.parentId, 'p-2');
+  assert.ok(!(e3?.parentId === 'p-4' && e4?.parentId === 'p-3'), 'cycle must be broken');
+
+  // Optional pin suggestion defaults unchecked
+  const pinAct = card.actions.find((a) => a.kind === 'set_pin_or_favorite');
+  assert.equal(pinAct?.checked, false);
+});
+
+test('executeMcpToolCall enforces read-only and encrypted fail-closed guards while executing workspace & structure tools', async () => {
+  const notebooks: Notebook[] = [{ id: 'nb-1', name: '科研笔记本', color: '#0078d4', order: 0, createdAt: 1 }];
+  let sections: Section[] = [
+    { id: 'sec-1', notebookId: 'nb-1', name: '新分区 1', color: '#0078d4', order: 0 },
+    { id: 'sec-2', notebookId: 'nb-1', name: '实验记录', color: '#107c10', order: 1 },
+    { id: 'sec-lock', notebookId: 'nb-1', name: '私密分区', color: '#c42b1c', order: 2, lockHash: 'secret-hash' },
+  ];
+  let pages: Page[] = [
+    { id: 'pg-1', sectionId: 'sec-1', title: 'CV 曲线笔记', tags: ['电化学'], order: 1, createdAt: 1, updatedAt: 10 },
+    { id: 'pg-2', sectionId: 'sec-1', title: '正扫负扫补充', order: 2, createdAt: 2, updatedAt: 20 },
+    { id: 'pg-secret', sectionId: 'sec-lock', title: '私密日记', order: 1, createdAt: 3, updatedAt: 30 },
+  ];
+  const blocks: Block[] = [
+    {
+      id: 'blk-1',
+      pageId: 'pg-1',
+      type: 'text',
+      x: 40,
+      y: 40,
+      width: 500,
+      html: '<p>循环伏安法核心原理</p><p><img data-asset-id="a1" data-caption="CV图"></p>',
+      table: null,
+      z: 1,
+      bg: null,
+      updatedAt: 10,
+    },
+    {
+      id: 'blk-secret',
+      pageId: 'pg-secret',
+      type: 'text',
+      x: 40,
+      y: 40,
+      width: 500,
+      html: '<p>绝密内容不可泄露</p>',
+      table: null,
+      z: 1,
+      bg: null,
+      updatedAt: 30,
+    },
+  ];
+  const notices: string[] = [];
+
+  const adapter: McpStoreAdapter = {
+    getSnapshot: () => ({
+      ready: true,
+      demoMode: false,
+      notebooks,
+      sections,
+      pages,
+      blocks,
+      unlockedIds: [],
+      currentNotebookId: 'nb-1',
+      currentSectionId: 'sec-1',
+      currentPageId: 'pg-1',
+    }),
+    ensureAllBlocksLoaded: async () => {},
+    blockToPlainText: (b) => (b.html ?? '').replace(/<[^>]+>/g, ' ').trim(),
+    createSection: (name, opts) => {
+      const id = `sec-new-${sections.length + 1}`;
+      sections = [...sections, { id, notebookId: opts?.notebookId ?? 'nb-1', name, color: '#0078d4', order: sections.length }];
+      return id;
+    },
+    renameSection: (id, name) => {
+      sections = sections.map((s) => (s.id === id ? { ...s, name } : s));
+    },
+    reorderSections: (_nbId, orderedIds) => {
+      const map = new Map(orderedIds.map((id, i) => [id, i]));
+      sections = sections.map((s) => ({ ...s, order: map.get(s.id) ?? s.order + 10 }));
+      return true;
+    },
+    renamePage: (id, title) => {
+      pages = pages.map((p) => (p.id === id ? { ...p, title } : p));
+    },
+    movePagesToSection: (ids, targetSecId) => {
+      const set = new Set(ids);
+      pages = pages.map((p) => (set.has(p.id) ? { ...p, sectionId: targetSecId } : p));
+      return ids.length;
+    },
+    applySectionPageStructure: (secId, entries) => {
+      const map = new Map(entries.map((e) => [e.pageId, e]));
+      pages = pages.map((p) => {
+        if (p.sectionId !== secId || !map.has(p.id)) return p;
+        const spec = map.get(p.id)!;
+        return { ...p, parentId: spec.parentId, order: spec.order };
+      });
+      return true;
+    },
+    updatePageTags: (ids, tags) => {
+      const set = new Set(ids);
+      pages = pages.map((p) => (set.has(p.id) ? { ...p, tags } : p));
+      return ids.length;
+    },
+    createPage: (secId, title) => {
+      const id = `pg-new-${pages.length + 1}`;
+      pages = [...pages, { id, sectionId: secId ?? 'sec-1', title: title ?? '无标题', order: pages.length + 1, createdAt: 99, updatedAt: 99 }];
+      return id;
+    },
+    addTextBlock: (pageId, x, y, html) => {
+      const id = `blk-new-${blocks.length + 1}`;
+      blocks.push({ id, pageId, type: 'text', x, y, width: 700, html, table: null, z: 9, bg: null, updatedAt: 99 });
+      return id;
+    },
+    deletePages: async (ids) => {
+      const set = new Set(ids);
+      pages = pages.filter((p) => !set.has(p.id));
+    },
+    notify: (m) => notices.push(m),
+  };
+
+  // 1) Read-only mode blocks writes
+  const blockedWrite = await executeMcpToolCall(
+    { requestId: 'r1', toolName: 'rename_section', arguments: { sectionId: 'sec-1', newName: '电化学原理' }, allowWrite: false },
+    adapter,
+  );
+  assert.equal(blockedWrite.isError, true);
+  assert.ok(blockedWrite.text.includes('仅只读模式'));
+
+  // 2) Encrypted page & section strictly fail closed on read_page, list_pages, rename_section
+  const blockedSecretRead = await executeMcpToolCall(
+    { requestId: 'r2', toolName: 'read_page', arguments: { pageId: 'pg-secret' }, allowWrite: true },
+    adapter,
+  );
+  assert.equal(blockedSecretRead.isError, true);
+  assert.ok(!blockedSecretRead.text.includes('绝密内容'));
+
+  const blockedSecretRename = await executeMcpToolCall(
+    { requestId: 'r3', toolName: 'rename_section', arguments: { sectionId: 'sec-lock', newName: '绕过' }, allowWrite: true },
+    adapter,
+  );
+  assert.equal(blockedSecretRename.isError, true);
+
+  const listPagesRes = await executeMcpToolCall(
+    { requestId: 'r4', toolName: 'list_pages', arguments: {}, allowWrite: false },
+    adapter,
+  );
+  assert.equal(listPagesRes.isError, false);
+  assert.ok(!listPagesRes.text.includes('pg-secret'));
+
+  // 3) Read unlocked page includes structured text + image anchor metadata
+  const readUnlocked = await executeMcpToolCall(
+    { requestId: 'r5', toolName: 'read_page', arguments: { pageId: 'pg-1' }, allowWrite: false },
+    adapter,
+  );
+  assert.equal(readUnlocked.isError, false);
+  const parsedRead = JSON.parse(readUnlocked.text) as { content: string; images: Array<{ token: string; caption: string }> };
+  assert.ok(parsedRead.content.includes('{{IMG:1}}'));
+  assert.equal(parsedRead.images[0]?.caption, 'CV图');
+
+  // 4) Write tools work when allowWrite=true: rename_section + organize_section_tree + create_page
+  const renameOk = await executeMcpToolCall(
+    { requestId: 'r6', toolName: 'rename_section', arguments: { sectionId: 'sec-1', newName: '电化学原理' }, allowWrite: true },
+    adapter,
+  );
+  assert.equal(renameOk.isError, false);
+  assert.equal(sections.find((s) => s.id === 'sec-1')?.name, '电化学原理');
+
+  const treeOk = await executeMcpToolCall(
+    {
+      requestId: 'r7',
+      toolName: 'organize_section_tree',
+      arguments: { sectionId: 'sec-1', pages: [{ pageId: 'pg-1', parentId: null }, { pageId: 'pg-2', parentId: 'pg-1' }] },
+      allowWrite: true,
+    },
+    adapter,
+  );
+  assert.equal(treeOk.isError, false);
+  assert.equal(pages.find((p) => p.id === 'pg-2')?.parentId, 'pg-1');
+
+  const cfgJson = buildMcpClientConfigJson('http://127.0.0.1:27225/mcp', 'xyn_mcp_test');
+  const parsedCfg = JSON.parse(cfgJson) as { mcpServers: { xingyuenote: { url: string; headers: { Authorization: string } } } };
+  assert.equal(parsedCfg.mcpServers.xingyuenote.url, 'http://127.0.0.1:27225/mcp');
+  assert.equal(parsedCfg.mcpServers.xingyuenote.headers.Authorization, 'Bearer xyn_mcp_test');
+  assert.ok(notices.length >= 2);
 });

@@ -1,7 +1,6 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Add24Regular,
-  ArrowMove24Regular,
   ArrowSort24Regular,
   BookmarkAdd24Regular,
   CalendarAdd24Regular,
@@ -38,6 +37,7 @@ import {
   saveCustomTemplateAsync,
 } from '../../pageTemplates';
 import { ExportContextSubmenu } from './ExportContextSubmenu';
+import { PageMoveContextSubmenu } from './MoveContextSubmenu';
 import './NavigationPanels.css';
 
 type DropPosition = 'before' | 'after' | 'inside';
@@ -105,10 +105,10 @@ export function PagesPanel() {
   const createSubPage = useStore((s) => s.createSubPage);
   const setPageCollapsed = useStore((s) => s.setPageCollapsed);
   const movePage = useStore((s) => s.movePage);
+  const movePages = useStore((s) => s.movePages);
   const renamePage = useStore((s) => s.renamePage);
   const deletePage = useStore((s) => s.deletePage);
   const deletePages = useStore((s) => s.deletePages);
-  const movePagesToSection = useStore((s) => s.movePagesToSection);
   const setPagesFavorite = useStore((s) => s.setPagesFavorite);
   const togglePagePin = useStore((s) => s.togglePagePin);
   const setPagesPinned = useStore((s) => s.setPagesPinned);
@@ -123,10 +123,10 @@ export function PagesPanel() {
   const trashCount = useStore((s) => s.trash.length);
 
   const [menuFor, setMenuFor] = useState<{ id: string; x: number; y: number } | null>(null);
-  const [moveMenuOpen, setMoveMenuOpen] = useState(false);
   const [blankMenu, setBlankMenu] = useState<{ x: number; y: number } | null>(null);
   const [sortMenu, setSortMenu] = useState<{ x: number; y: number } | null>(null);
   const [dropHint, setDropHint] = useState<{ id: string; position: DropPosition } | null>(null);
+  const draggingIdsRef = useRef<string[]>([]);
   const [viewMode, setViewMode] = useState<'all' | 'favorites'>('all');
   const [sortMode, setSortMode] = useState<PageSortMode>(() => {
     try {
@@ -187,8 +187,13 @@ export function PagesPanel() {
   }, [currentSectionId, viewMode]);
 
   useEffect(() => {
-    setMoveMenuOpen(false);
-  }, [menuFor?.id]);
+    if (selectedPageIds.length === 0) return;
+    const validIds = new Set(viewMode === 'favorites' ? favoritePageIds : list.map((p) => p.id));
+    setSelectedPageIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [list, favoritePageIds, viewMode, selectedPageIds.length]);
 
   useEffect(() => {
     if (selectedPageIds.length === 0) return;
@@ -318,40 +323,129 @@ export function PagesPanel() {
       .filter((p) => (p.parentId ?? null) === (page.parentId ?? null) && p.sectionId === page.sectionId)
       .sort((a, b) => a.order - b.order);
 
+  const orderedSelectionIds = useMemo(() => {
+    if (selectedPageIds.length <= 1) return selectedPageIds;
+    const orderSource = viewMode === 'favorites'
+      ? favoritePages.map((item) => item.page.id)
+      : visiblePageIds;
+    const rank = new Map(orderSource.map((id, idx) => [id, idx]));
+    return [...selectedPageIds].sort((a, b) => (rank.get(a) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b) ?? Number.MAX_SAFE_INTEGER));
+  }, [selectedPageIds, viewMode, favoritePages, visiblePageIds]);
+
+  const isTargetBlockedByDrag = (targetId: string, draggedIds: string[]): boolean => {
+    if (draggedIds.length === 0) return false;
+    const draggedSet = new Set(draggedIds);
+    if (draggedSet.has(targetId)) return true;
+    const byId = new Map(pages.map((p) => [p.id, p]));
+    let cur = byId.get(targetId)?.parentId ?? null;
+    const guard = new Set<string>();
+    while (cur && !guard.has(cur)) {
+      if (draggedSet.has(cur)) return true;
+      guard.add(cur);
+      cur = byId.get(cur)?.parentId ?? null;
+    }
+    return false;
+  };
+
   const handleDrop = (event: React.DragEvent, target: Page, position: DropPosition) => {
     event.preventDefault();
     event.stopPropagation();
     setDropHint(null);
     const draggedId = event.dataTransfer.getData(ORDER_MIME);
-    if (!draggedId || draggedId === target.id) return;
-    const dragged = pages.find((p) => p.id === draggedId);
-    if (!dragged) return;
+    const batchRaw = event.dataTransfer.getData(BATCH_MIME);
+    const fallbackIds = draggingIdsRef.current;
+    draggingIdsRef.current = [];
+
+    let dragIds: string[] = [];
+    if (batchRaw) {
+      try {
+        const parsed = JSON.parse(batchRaw) as unknown;
+        if (Array.isArray(parsed)) {
+          dragIds = parsed.filter((id): id is string => typeof id === 'string');
+        }
+      } catch { /* fall back */ }
+    }
+    if (dragIds.length === 0 && draggedId) {
+      dragIds = fallbackIds.length > 1 && fallbackIds.includes(draggedId) ? fallbackIds : [draggedId];
+    }
+    if (dragIds.length === 0 || isTargetBlockedByDrag(target.id, dragIds)) return;
 
     if (position === 'inside') {
-      const children = list.filter((p) => (p.parentId ?? null) === target.id);
-      movePage({
-        pageId: draggedId,
-        targetSectionId: target.sectionId,
-        targetParentId: target.id,
-        index: children.length,
-      });
-      setPageCollapsed(target.id, false);
+      const dragSet = new Set(dragIds);
+      const children = list.filter((p) => (p.parentId ?? null) === target.id && !dragSet.has(p.id));
+      if (dragIds.length > 1) {
+        const moved = movePages({
+          pageIds: dragIds,
+          targetSectionId: target.sectionId,
+          targetParentId: target.id,
+          index: children.length,
+        });
+        if (moved > 0) setPageCollapsed(target.id, false);
+      } else {
+        const ok = movePage({
+          pageId: dragIds[0],
+          targetSectionId: target.sectionId,
+          targetParentId: target.id,
+          index: children.length,
+        });
+        if (ok) setPageCollapsed(target.id, false);
+      }
       return;
     }
 
-    const siblings = siblingsOf(target).filter((p) => p.id !== draggedId);
+    const effectiveSortMode = sortMode;
+    if (effectiveSortMode !== 'manual') {
+      setSortMode('manual');
+      try { localStorage.setItem(PAGE_SORT_KEY, 'manual'); } catch { /* ignore */ }
+      useStore.getState().notify('已切换为手动拖动排序');
+    }
+
+    // Collect all dragged roots + subtrees so sibling index calculation stays exact
+    const excluded = new Set(dragIds);
+    const queue = [...dragIds];
+    while (queue.length > 0) {
+      const cur = queue.shift() as string;
+      for (const candidate of list) {
+        if (candidate.parentId === cur && !excluded.has(candidate.id)) {
+          excluded.add(candidate.id);
+          queue.push(candidate.id);
+        }
+      }
+    }
+
+    const siblings = siblingsOf(target).filter((p) => !excluded.has(p.id));
     const targetIndex = siblings.findIndex((p) => p.id === target.id);
-    const index = position === 'before' ? targetIndex : targetIndex + 1;
-    movePage({
-      pageId: draggedId,
-      targetSectionId: target.sectionId,
-      targetParentId: target.parentId ?? null,
-      index: Math.max(0, index),
-    });
+    if (targetIndex === -1) return;
+
+    const isManualDesc = effectiveSortMode === 'manual' && sortDir === 'desc';
+    const index = isManualDesc
+      ? (position === 'before' ? targetIndex + 1 : targetIndex)
+      : (position === 'before' ? targetIndex : targetIndex + 1);
+
+    if (dragIds.length > 1) {
+      const idsForOrder = isManualDesc ? [...dragIds].reverse() : dragIds;
+      movePages({
+        pageIds: idsForOrder,
+        targetSectionId: target.sectionId,
+        targetParentId: target.parentId ?? null,
+        index: Math.max(0, index),
+      });
+    } else {
+      movePage({
+        pageId: dragIds[0],
+        targetSectionId: target.sectionId,
+        targetParentId: target.parentId ?? null,
+        index: Math.max(0, index),
+      });
+    }
   };
 
   const handleDragOver = (event: React.DragEvent, target: Page) => {
     if (!event.dataTransfer.types.includes(ORDER_MIME)) return;
+    if (isTargetBlockedByDrag(target.id, draggingIdsRef.current)) {
+      setDropHint((current) => (current?.id === target.id ? null : current));
+      return;
+    }
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     const rect = event.currentTarget.getBoundingClientRect();
@@ -390,9 +484,17 @@ export function PagesPanel() {
             event.dataTransfer.setData(ORDER_MIME, page.id);
             event.dataTransfer.setData(LINK_MIME, page.id);
             if (selectedPageIds.length > 1 && selectedPageIds.includes(page.id)) {
-              event.dataTransfer.setData(BATCH_MIME, JSON.stringify(selectedPageIds));
+              const orderedBatch = orderedSelectionIds.filter((id) => list.some((p) => p.id === id));
+              draggingIdsRef.current = orderedBatch;
+              event.dataTransfer.setData(BATCH_MIME, JSON.stringify(orderedBatch));
+            } else {
+              draggingIdsRef.current = [page.id];
             }
             event.dataTransfer.effectAllowed = 'copyMove';
+          }}
+          onDragEnd={() => {
+            draggingIdsRef.current = [];
+            setDropHint(null);
           }}
           onDragOver={(event) => handleDragOver(event, page)}
           onDragLeave={() => setDropHint((current) => (current?.id === page.id ? null : current))}
@@ -773,52 +875,9 @@ export function PagesPanel() {
       {menuFor && (() => {
         const page = pages.find((p) => p.id === menuFor.id);
         if (!page) return null;
-        const renderMoveSubmenu = (excludeSectionId: string, targetPageIds: string[], clearAfter: boolean) => {
-          const targetGroups = notebooks
-            .map((nb) => ({
-              notebook: nb,
-              items: sections
-                .filter((s) => s.notebookId === nb.id && s.id !== excludeSectionId)
-                .sort((a, b) => a.order - b.order),
-            }))
-            .filter((g) => g.items.length > 0);
-          if (targetGroups.length === 0) {
-            return (
-              <div className="menu-move-list">
-                <div className="menu-move-group-label">暂无其他分节可移动</div>
-              </div>
-            );
-          }
-          return (
-            <div className="menu-move-list">
-              {targetGroups.map((group) => (
-                <div key={group.notebook.id}>
-                  {notebooks.length > 1 && (
-                    <div className="menu-move-group-label">{group.notebook.name}</div>
-                  )}
-                  {group.items.map((sec) => (
-                    <button
-                      key={sec.id}
-                      type="button"
-                      className="menu-item"
-                      onClick={() => {
-                        movePagesToSection(targetPageIds, sec.id);
-                        if (clearAfter) clearMultiSelect();
-                        setMoveMenuOpen(false);
-                        setMenuFor(null);
-                      }}
-                    >
-                      <span className="menu-move-dot" style={{ background: sec.color }} />
-                      <span>{sec.name}</span>
-                    </button>
-                  ))}
-                </div>
-              ))}
-            </div>
-          );
-        };
         if (selectedPageIds.length > 1 && selectedPageIds.includes(page.id)) {
-          const batchPages = selectedPageIds
+          const batchIds = orderedSelectionIds;
+          const batchPages = batchIds
             .map((id) => pages.find((p) => p.id === id))
             .filter((p): p is Page => Boolean(p));
           const allFav = batchPages.every((p) => favoritePageIds.includes(p.id));
@@ -829,40 +888,38 @@ export function PagesPanel() {
               y={menuFor.y}
               label="批量页面操作"
               className="page-menu"
-              onClose={() => { setMoveMenuOpen(false); setMenuFor(null); }}
+              onClose={() => setMenuFor(null)}
             >
               <button
                 className="menu-item"
-                onClick={() => { setPagesPinned(selectedPageIds, !allPin); setMenuFor(null); }}
+                onClick={() => { setPagesPinned(batchIds, !allPin); setMenuFor(null); }}
               >
                 <FluentIcon icon={allPin ? PinOff24Regular : Pin24Regular} size={14} />
                 {allPin ? `取消置顶 (${batchPages.length})` : `置顶选中 (${batchPages.length})`}
               </button>
               <button
                 className="menu-item"
-                onClick={() => { setPagesFavorite(selectedPageIds, !allFav); setMenuFor(null); }}
+                onClick={() => { setPagesFavorite(batchIds, !allFav); setMenuFor(null); }}
               >
                 <FluentIcon icon={Star24Regular} filledIcon={Star24Filled} active={allFav} size={14} />
                 {allFav ? `取消收藏 (${batchPages.length})` : `收藏选中 (${batchPages.length})`}
               </button>
-              <button
-                className="menu-item"
-                onClick={() => setMoveMenuOpen((open) => !open)}
-              >
-                <FluentIcon icon={ArrowMove24Regular} size={14} /> 移动到…
-              </button>
-              {moveMenuOpen && renderMoveSubmenu(currentSectionId ?? '', selectedPageIds, true)}
+              <PageMoveContextSubmenu
+                pageIds={batchIds}
+                onMoved={clearMultiSelect}
+                onClose={() => setMenuFor(null)}
+              />
               <div className="menu-divider" role="separator" />
               <ExportContextSubmenu
                 scope="pages"
-                pageIds={selectedPageIds}
+                pageIds={batchIds}
                 onClose={() => setMenuFor(null)}
               />
               <div className="menu-divider" role="separator" />
               <button
                 className="menu-item danger"
                 onClick={async () => {
-                  const ids = [...selectedPageIds];
+                  const ids = [...batchIds];
                   setMenuFor(null);
                   if (await confirmDialog({
                     title: '批量删除页面',
@@ -940,13 +997,10 @@ export function PagesPanel() {
             >
               <FluentIcon icon={Copy24Regular} size={14} /> 创建副本
             </button>
-            <button
-              className="menu-item"
-              onClick={() => setMoveMenuOpen((open) => !open)}
-            >
-              <FluentIcon icon={ArrowMove24Regular} size={14} /> 移动到…
-            </button>
-            {moveMenuOpen && renderMoveSubmenu(page.sectionId, [page.id], false)}
+            <PageMoveContextSubmenu
+              pageIds={[page.id]}
+              onClose={() => setMenuFor(null)}
+            />
             <button
               className="menu-item"
               onClick={async () => {

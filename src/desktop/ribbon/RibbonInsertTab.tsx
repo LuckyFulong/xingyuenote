@@ -4,6 +4,7 @@ import {
   ArrowDownload20Regular,
   Attach20Regular,
   CalendarLtr24Regular,
+  ChevronCircleDown20Regular,
   ChevronDown12Regular,
   Clock20Regular,
   Code20Regular,
@@ -35,6 +36,7 @@ import {
   insertCalloutBox,
   insertCodeBlock,
   insertHorizontalRule,
+  insertToggleBox,
   toggleBlockquote,
 } from '../../editor';
 import { insertTimestampAtCaret } from '../../inputRules';
@@ -443,6 +445,19 @@ export function RibbonInsertTab({
             </div>
           </Popover>
         )}
+        <button
+          type="button"
+          className="ribbon-tile ribbon-tile--auto-icon"
+          title="插入折叠块（行首输入 >> + 空格也可快捷生成）"
+          aria-label="折叠块"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            runInTextEditorOrCreate(() => { insertToggleBox(); });
+          }}
+        >
+          <FluentIcon icon={ChevronCircleDown20Regular} size={20} />
+          <span>折叠块</span>
+        </button>
         <button className="ribbon-tile ribbon-tile--auto-icon" title="插入分隔线" onMouseDown={(e) => e.preventDefault()} onClick={() => {
           runInTextEditorOrCreate(() => { insertHorizontalRule(); });
         }}>

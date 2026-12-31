@@ -170,10 +170,13 @@ type NotebookSliceKeys =
   | 'createSubPage'
   | 'setPageCollapsed'
   | 'movePage'
+  | 'movePages'
   | 'renameNotebook'
   | 'renameSection'
   | 'moveSectionToNotebook'
   | 'reorderSection'
+  | 'reorderSections'
+  | 'applySectionPageStructure'
   | 'setSectionColor'
   | 'setSectionDefaultTemplate'
   | 'renamePage'
@@ -685,7 +688,7 @@ export function createNotebookSlice(set: StoreSet, get: StoreGet): Pick<EditorSt
     },
 
     createSection(name, options) {
-      const notebookId = get().currentNotebookId;
+      const notebookId = options?.notebookId || get().currentNotebookId;
       if (!notebookId) {
         if (!options?.silent) get().notify('请先选择一个笔记本');
         return '';
@@ -925,6 +928,137 @@ export function createNotebookSlice(set: StoreSet, get: StoreGet): Pick<EditorSt
       return true;
     },
 
+    movePages({ pageIds, targetSectionId, targetParentId, index }) {
+      const state = get();
+      if (state.demoMode || pageIds.length === 0) return 0;
+      const sectionById = new Map(state.sections.map((s) => [s.id, s]));
+      const targetSection = sectionById.get(targetSectionId);
+      if (!targetSection) return 0;
+      const pages = state.pages;
+      const pageById = new Map(pages.map((p) => [p.id, p]));
+
+      // Deduplicate while preserving caller order
+      const uniqueIds: string[] = [];
+      const seen = new Set<string>();
+      for (const id of pageIds) {
+        if (!seen.has(id) && pageById.has(id)) {
+          seen.add(id);
+          uniqueIds.push(id);
+        }
+      }
+      if (uniqueIds.length === 0) return 0;
+
+      // Keep only top-most selected roots (descendants travel automatically with their parent)
+      const rootIds = uniqueIds.filter((id) => {
+        let cur = pageById.get(id)?.parentId;
+        while (cur) {
+          if (seen.has(cur)) return false;
+          cur = pageById.get(cur)?.parentId;
+        }
+        return true;
+      });
+
+      let skippedLocked = 0;
+      const movableRoots: Page[] = [];
+      for (const rootId of rootIds) {
+        const page = pageById.get(rootId)!;
+        const sourceSection = sectionById.get(page.sectionId);
+        if (isPageLocked(page, sourceSection, state.unlockedIds)) {
+          skippedLocked += 1;
+          continue;
+        }
+        if (targetSectionId !== page.sectionId && isSectionLocked(targetSection, state.unlockedIds)) {
+          state.notify('目标分节已锁定，请先解锁后再移入');
+          return 0;
+        }
+        movableRoots.push(page);
+      }
+      if (movableRoots.length === 0) {
+        if (skippedLocked > 0) state.notify('请先解锁后再移动受密码保护的页面');
+        return 0;
+      }
+
+      // Collect the union of subtrees for all movable roots
+      const rootSet = new Set(movableRoots.map((p) => p.id));
+      const allSubtrees = new Set<string>(rootSet);
+      const queue = [...rootSet];
+      while (queue.length > 0) {
+        const current = queue.shift() as string;
+        for (const candidate of pages) {
+          if (candidate.parentId === current && !allSubtrees.has(candidate.id)) {
+            allSubtrees.add(candidate.id);
+            queue.push(candidate.id);
+          }
+        }
+      }
+
+      // Refuse to drop into any selected page or its descendant
+      if (targetParentId && allSubtrees.has(targetParentId)) return 0;
+
+      const siblings = pages
+        .filter(
+          (p) =>
+            !allSubtrees.has(p.id) &&
+            p.sectionId === targetSectionId &&
+            (p.parentId ?? null) === targetParentId,
+        )
+        .sort((a, b) => a.order - b.order);
+
+      const at = Math.max(0, Math.min(index, siblings.length));
+      const ordered = [...siblings.slice(0, at), ...movableRoots, ...siblings.slice(at)];
+      const orderMap = new Map(ordered.map((p, i) => [p.id, i + 1]));
+
+      const changed: Page[] = [];
+      const next = pages.map((p) => {
+        if (rootSet.has(p.id)) {
+          const updated: Page = {
+            ...p,
+            sectionId: targetSectionId,
+            parentId: targetParentId,
+            order: orderMap.get(p.id) ?? p.order,
+          };
+          changed.push(updated);
+          return updated;
+        }
+        if (allSubtrees.has(p.id)) {
+          if (p.sectionId === targetSectionId) return p;
+          const updated: Page = { ...p, sectionId: targetSectionId };
+          changed.push(updated);
+          return updated;
+        }
+        const order = orderMap.get(p.id);
+        if (order === undefined || order === p.order) return p;
+        const updated: Page = { ...p, order };
+        changed.push(updated);
+        return updated;
+      });
+
+      const currentPage = state.currentPageId ? pageById.get(state.currentPageId) : undefined;
+      const currentMovedSection = Boolean(
+        currentPage && allSubtrees.has(currentPage.id) && currentPage.sectionId !== targetSectionId,
+      );
+      if (currentMovedSection && currentPage) {
+        const lastPageBySection = { ...state.lastPageBySection, [targetSectionId]: currentPage.id };
+        if (allSubtrees.has(lastPageBySection[currentPage.sectionId] ?? '')) {
+          delete lastPageBySection[currentPage.sectionId];
+        }
+        set({
+          pages: next,
+          currentNotebookId: targetSection.notebookId,
+          currentSectionId: targetSectionId,
+          lastPageBySection,
+        });
+        try { localStorage.setItem(LAST_PAGE_KEY, JSON.stringify(lastPageBySection)); } catch { /* noop */ }
+      } else {
+        set({ pages: next });
+      }
+      for (const item of changed) db.persistPut('pages', item);
+      if (skippedLocked > 0) {
+        state.notify(`已移动 ${movableRoots.length} 篇页面，跳过 ${skippedLocked} 篇已锁定页面`);
+      }
+      return movableRoots.length;
+    },
+
     renameNotebook(id, name) {
       const next = get().notebooks.map((n) =>
         n.id === id ? { ...n, name: name.trim() || n.name } : n,
@@ -986,6 +1120,113 @@ export function createNotebookSlice(set: StoreSet, get: StoreGet): Pick<EditorSt
       });
       set({ sections: nextSections });
       for (const item of changed) db.persistPut('sections', item);
+      return true;
+    },
+
+    reorderSections(notebookId, orderedSectionIds) {
+      const state = get();
+      if (state.demoMode) return false;
+      const siblings = state.sections
+        .filter((s) => s.notebookId === notebookId)
+        .sort((a, b) => a.order - b.order);
+      if (siblings.length < 2) return false;
+
+      const siblingMap = new Map(siblings.map((s) => [s.id, s]));
+      const seen = new Set<string>();
+      const ordered: typeof siblings = [];
+      for (const sid of orderedSectionIds) {
+        const hit = siblingMap.get(sid);
+        if (hit && !seen.has(sid)) {
+          seen.add(sid);
+          ordered.push(hit);
+        }
+      }
+      for (const s of siblings) {
+        if (!seen.has(s.id)) ordered.push(s);
+      }
+
+      const orderMap = new Map(ordered.map((s, i) => [s.id, i]));
+      const changed: typeof state.sections = [];
+      const nextSections = state.sections.map((s) => {
+        const nextOrder = orderMap.get(s.id);
+        if (nextOrder === undefined || nextOrder === s.order) return s;
+        const updated = { ...s, order: nextOrder };
+        changed.push(updated);
+        return updated;
+      });
+      if (changed.length === 0) return false;
+      set({ sections: nextSections });
+      for (const item of changed) db.persistPut('sections', item);
+      return true;
+    },
+
+    applySectionPageStructure(sectionId, entries) {
+      const state = get();
+      if (state.demoMode || entries.length === 0) return false;
+      const section = state.sections.find((s) => s.id === sectionId);
+      if (!section) return false;
+      if (isSectionLocked(section, state.unlockedIds)) {
+        state.notify('分节已锁定，请先解锁后再整理目录结构');
+        return false;
+      }
+
+      const sectionPages = state.pages.filter((p) => p.sectionId === sectionId);
+      const sectionPageMap = new Map(sectionPages.map((p) => [p.id, p]));
+
+      // Build sanitized parent + order map (fail-closed on locked pages & break any cycles)
+      const proposed = new Map<string, { parentId: string | null; order: number }>();
+      for (const item of entries) {
+        const pg = sectionPageMap.get(item.pageId);
+        if (!pg) continue;
+        if (isPageLocked(pg, section, state.unlockedIds)) continue;
+        let nextParent = item.parentId && sectionPageMap.has(item.parentId) && item.parentId !== pg.id
+          ? item.parentId
+          : null;
+        if (nextParent) {
+          const parentPg = sectionPageMap.get(nextParent);
+          if (!parentPg || isPageLocked(parentPg, section, state.unlockedIds)) {
+            nextParent = null;
+          }
+        }
+        proposed.set(pg.id, {
+          parentId: nextParent,
+          order: Number.isFinite(item.order) ? Math.max(1, Math.round(item.order)) : pg.order,
+        });
+      }
+      if (proposed.size === 0) return false;
+
+      // Cycle guard: walk ancestors and detach any node whose chain loops back to itself
+      const resolveParent = (id: string): string | null =>
+        proposed.has(id) ? proposed.get(id)!.parentId : (sectionPageMap.get(id)?.parentId ?? null);
+
+      for (const [id, spec] of proposed.entries()) {
+        if (!spec.parentId) continue;
+        const visited = new Set<string>([id]);
+        let cur: string | null = spec.parentId;
+        while (cur) {
+          if (visited.has(cur)) {
+            spec.parentId = null;
+            break;
+          }
+          visited.add(cur);
+          cur = resolveParent(cur);
+        }
+      }
+
+      const changed: typeof state.pages = [];
+      const nextPages = state.pages.map((p) => {
+        const spec = proposed.get(p.id);
+        if (!spec) return p;
+        const curParent = p.parentId ?? null;
+        if (curParent === spec.parentId && p.order === spec.order) return p;
+        const updated = { ...p, parentId: spec.parentId, order: spec.order };
+        changed.push(updated);
+        return updated;
+      });
+      if (changed.length === 0) return false;
+
+      set({ pages: nextPages });
+      for (const item of changed) db.persistPut('pages', item);
       return true;
     },
 
@@ -1199,6 +1440,13 @@ export function createNotebookSlice(set: StoreSet, get: StoreGet): Pick<EditorSt
         if (get().movePage({ pageId: rootId, targetSectionId, targetParentId: null, index: topCount })) {
           moved += 1;
         }
+      }
+      if (moved > 0) {
+        get().notify(
+          moved === 1
+            ? `已移动到「${targetSection.name}」`
+            : `已将 ${moved} 篇页面移动到「${targetSection.name}」`,
+        );
       }
       return moved;
     },

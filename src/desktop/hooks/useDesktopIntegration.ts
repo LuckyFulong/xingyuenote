@@ -7,6 +7,7 @@ import { createAsset } from '../../assets';
 import * as db from '../../db';
 import { escapeHtml, sanitizeHtml, sanitizePastedHtml } from '../../editor';
 import { blockToText } from '../../blocks';
+import { executeMcpToolCall, type McpStoreAdapter, type PendingMcpRequest } from '../../features/ai/mcpBridge';
 import { ingestWebClipAsync } from '../../features/clipper/ingest';
 import { markdownToHtml } from '../../markdownImport';
 import { isTauriRuntime, listenTauriEvent, tauriInvoke } from '../../platform';
@@ -102,6 +103,65 @@ export type DesktopAction =
   | { kind: 'web-clip' }
   | { kind: 'lan-sync-toggle' }
   | { kind: 'quit' };
+
+let drainingMcp = false;
+async function drainPendingMcpRequests(): Promise<void> {
+  if (!isTauriRuntime() || drainingMcp) return;
+  drainingMcp = true;
+  try {
+    while (true) {
+      const pending = await tauriInvoke<PendingMcpRequest[]>('take_pending_mcp_requests').catch(() => []);
+      if (pending.length === 0) break;
+      const adapter: McpStoreAdapter = {
+        getSnapshot: () => {
+          const s = useStore.getState();
+          return {
+            ready: s.ready && !s.replacing,
+            demoMode: s.demoMode,
+            notebooks: s.notebooks,
+            sections: s.sections,
+            pages: s.pages,
+            blocks: s.blocks,
+            unlockedIds: s.unlockedIds,
+            currentNotebookId: s.currentNotebookId,
+            currentSectionId: s.currentSectionId,
+            currentPageId: s.currentPageId,
+          };
+        },
+        ensureAllBlocksLoaded: () => useStore.getState().ensureAllBlocksLoaded(),
+        blockToPlainText: blockToText,
+        createSection: (name, opts) => useStore.getState().createSection(name, opts),
+        renameSection: (id, name) => useStore.getState().renameSection(id, name),
+        reorderSections: (nbId, ids) => useStore.getState().reorderSections(nbId, ids),
+        renamePage: (id, title) => useStore.getState().renamePage(id, title),
+        movePagesToSection: (ids, targetSecId) => useStore.getState().movePagesToSection(ids, targetSecId),
+        applySectionPageStructure: (secId, entries) => useStore.getState().applySectionPageStructure(secId, entries),
+        updatePageTags: (ids, tags, mode) => useStore.getState().updatePageTags(ids, tags, mode),
+        createPage: (secId, title) => useStore.getState().createPage(secId, title),
+        addTextBlock: (pgId, x, y, html, opts) => useStore.getState().addTextBlock(pgId, x, y, html, opts),
+        deletePages: (ids) => useStore.getState().deletePages(ids),
+        notify: (msg) => useStore.getState().notify(msg),
+      };
+      for (const req of pending) {
+        let result;
+        try {
+          result = await executeMcpToolCall(req, adapter);
+        } catch (err) {
+          result = {
+            isError: true,
+            text: err instanceof Error ? err.message : '执行 MCP 工具时发生未知错误',
+          };
+        }
+        await tauriInvoke('resolve_mcp_request', {
+          requestId: req.requestId,
+          result,
+        }).catch(() => {});
+      }
+    }
+  } finally {
+    drainingMcp = false;
+  }
+}
 
 interface DesktopOpenFile {
   name: string;
@@ -523,8 +583,26 @@ export function useDesktopIntegration(): void {
     let unlistenQcSave: (() => void) | null = null;
     let unlistenQcListReq: (() => void) | null = null;
     let unlistenQcOpenMain: (() => void) | null = null;
+    let unlistenMcpPending: (() => void) | null = null;
+    const syncMcpState = () => {
+      const s = useStore.getState();
+      void tauriInvoke('update_mcp_frontend_state', {
+        ready: s.ready && !s.replacing,
+        demoMode: s.demoMode,
+      }).catch(() => {});
+    };
+    syncMcpState();
+    const unsubMcpState = useStore.subscribe((s, prev) => {
+      if (s.ready !== prev.ready || s.replacing !== prev.replacing || s.demoMode !== prev.demoMode) {
+        syncMcpState();
+      }
+    });
     const start = async () => {
       unlisten = await listenTauriEvent<DesktopAction>(DESKTOP_ACTION_EVENT, handleAction);
+      unlistenMcpPending = await listenTauriEvent('mynote-mcp-pending', () => {
+        if (disposed) return;
+        void drainPendingMcpRequests();
+      });
       unlistenLanUpdated = await listenTauriEvent('mynote-lan-sync-updated', () => {
         if (disposed) return;
         void import('../../features/settings/LanSyncPanel')
@@ -568,21 +646,25 @@ export function useDesktopIntegration(): void {
         unlistenQcSave?.();
         unlistenQcListReq?.();
         unlistenQcOpenMain?.();
+        unlistenMcpPending?.();
         return;
       }
       const queued = await tauriInvoke<DesktopAction[]>('mark_desktop_listener_ready').catch(() => []);
       for (const action of queued) handleAction(action);
       void drainPendingWebClips();
+      void drainPendingMcpRequests();
     };
     void start();
 
     return () => {
       disposed = true;
+      unsubMcpState();
       unlisten?.();
       unlistenLanUpdated?.();
       unlistenQcSave?.();
       unlistenQcListReq?.();
       unlistenQcOpenMain?.();
+      unlistenMcpPending?.();
     };
   }, [ready]);
 }
