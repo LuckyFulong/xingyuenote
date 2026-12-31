@@ -1586,13 +1586,27 @@ export interface StorageBucket {
 
 export interface StorageBreakdown {
   active: StorageBucket;
+  /** Active image assets referenced by live pages (count + bytes). */
+  activeImages: StorageBucket;
+  /** Active non-image attachment assets referenced by live pages (count + bytes). */
+  activeAttachments: StorageBucket;
   trashOnly: StorageBucket;
   historyOnly: StorageBucket;
   archiveOrTemplateOnly: StorageBucket;
   orphan: StorageBucket;
   total: StorageBucket;
+  blockCount: number;
   revisionCount: number;
   trashCount: number;
+}
+
+const IMAGE_ASSET_EXT_RE = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|ico|heic|heif|tiff?)$/i;
+
+function isImageAsset(asset: Asset): boolean {
+  if (typeof asset.mime === 'string' && asset.mime.toLowerCase().startsWith('image/')) {
+    return true;
+  }
+  return IMAGE_ASSET_EXT_RE.test(asset.name ?? '');
 }
 
 export async function getStorageBreakdown(): Promise<StorageBreakdown> {
@@ -1603,10 +1617,12 @@ export async function getStorageBreakdown(): Promise<StorageBreakdown> {
   const trashRefs = new Set<string>();
   const historyRefs = new Set<string>();
   const otherRefs = new Set<string>();
+  let blockCount = 0;
   let revisionCount = 0;
   let trashCount = 0;
 
   await forEachStoreValue<Block>(tx.objectStore('blocks'), (block) => {
+    blockCount += 1;
     for (const id of blockAssetIds([block])) activeRefs.add(id);
   });
   await forEachStoreValue<TrashItem>(tx.objectStore('trash'), (item) => {
@@ -1627,11 +1643,14 @@ export async function getStorageBreakdown(): Promise<StorageBreakdown> {
 
   const breakdown: StorageBreakdown = {
     active: { count: 0, bytes: 0 },
+    activeImages: { count: 0, bytes: 0 },
+    activeAttachments: { count: 0, bytes: 0 },
     trashOnly: { count: 0, bytes: 0 },
     historyOnly: { count: 0, bytes: 0 },
     archiveOrTemplateOnly: { count: 0, bytes: 0 },
     orphan: { count: 0, bytes: 0 },
     total: { count: 0, bytes: 0 },
+    blockCount,
     revisionCount,
     trashCount,
   };
@@ -1643,6 +1662,13 @@ export async function getStorageBreakdown(): Promise<StorageBreakdown> {
     if (activeRefs.has(asset.id)) {
       breakdown.active.count += 1;
       breakdown.active.bytes += bytes;
+      if (isImageAsset(asset)) {
+        breakdown.activeImages.count += 1;
+        breakdown.activeImages.bytes += bytes;
+      } else {
+        breakdown.activeAttachments.count += 1;
+        breakdown.activeAttachments.bytes += bytes;
+      }
     } else if (trashRefs.has(asset.id)) {
       breakdown.trashOnly.count += 1;
       breakdown.trashOnly.bytes += bytes;

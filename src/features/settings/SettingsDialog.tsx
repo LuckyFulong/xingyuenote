@@ -1041,11 +1041,15 @@ export function SettingsDialog() {
                             </div>
                             <div className="settings-stat-box">
                               <span className="settings-stat-label">内容块</span>
-                              <span className="settings-stat-value">{blockCount}</span>
+                              <span className="settings-stat-value">{storageBreakdown ? storageBreakdown.blockCount : blockCount}</span>
                             </div>
-                            <div className="settings-stat-box">
-                              <span className="settings-stat-label">嵌入资源</span>
-                              <span className="settings-stat-value">{resourceCount}</span>
+                            <div className="settings-stat-box" title={storageBreakdown ? `正文图片占用 ${formatBytes(storageBreakdown.activeImages.bytes)}` : undefined}>
+                              <span className="settings-stat-label">图片</span>
+                              <span className="settings-stat-value">{storageBreakdown ? storageBreakdown.activeImages.count : '…'} 张</span>
+                            </div>
+                            <div className="settings-stat-box" title={storageBreakdown ? `正文附件占用 ${formatBytes(storageBreakdown.activeAttachments.bytes)}` : undefined}>
+                              <span className="settings-stat-label">附件</span>
+                              <span className="settings-stat-value">{storageBreakdown ? storageBreakdown.activeAttachments.count : '…'} 个</span>
                             </div>
                             <div className="settings-stat-box">
                               <span className="settings-stat-label">最近删除</span>
@@ -1256,6 +1260,9 @@ export function SettingsDialog() {
                               <div className="settings-breakdown-box">
                                 <span className="settings-stat-label">当前正文资源</span>
                                 <strong style={{ fontSize: 14 }}>{storageBreakdown.active.count} 项 · {formatBytes(storageBreakdown.active.bytes)}</strong>
+                                <span className="settings-stat-sub">
+                                  图片 {storageBreakdown.activeImages.count} 张 ({formatBytes(storageBreakdown.activeImages.bytes)}) · 附件 {storageBreakdown.activeAttachments.count} 个 ({formatBytes(storageBreakdown.activeAttachments.bytes)})
+                                </span>
                               </div>
                               <div className="settings-breakdown-box">
                                 <span className="settings-stat-label">回收站占用（{storageBreakdown.trashCount} 条）</span>
