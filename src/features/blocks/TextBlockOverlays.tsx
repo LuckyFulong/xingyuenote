@@ -10,7 +10,7 @@ import {
   Dismiss24Regular,
   LinkDismiss24Regular,
 } from '@fluentui/react-icons';
-import { CALLOUT_VARIANTS, CODE_LANGUAGES, isVisuallyEmpty } from '../../editor';
+import { CALLOUT_VARIANTS, CODE_LANGUAGES, extractCodeBlockText, isVisuallyEmpty } from '../../editor';
 type CalloutKind = 'info' | 'tip' | 'warn' | 'important';
 import { filterSlashCommands } from '../../inputRules';
 import { makeExternalLink } from '../../links';
@@ -90,6 +90,7 @@ function normalizeDividerColorHex(raw: string): string {
 export interface TextBlockOverlaysProps {
   blockId: string;
   mobile: boolean;
+  readOnly?: boolean;
   editorRef: React.RefObject<HTMLDivElement>;
   lastWritten: React.MutableRefObject<string | null>;
   serialize: (host: HTMLElement) => string;
@@ -119,6 +120,7 @@ export interface TextBlockOverlaysProps {
 export function TextBlockOverlays({
   blockId,
   mobile,
+  readOnly = false,
   editorRef,
   lastWritten,
   serialize,
@@ -288,31 +290,41 @@ export function TextBlockOverlays({
         <div
           className="code-block-chrome"
           contentEditable={false}
-          style={{ top: Math.max(4, activeCode.top + 4), left: activeCode.left, width: activeCode.width }}
+          style={{
+            top: activeCode.top + 1,
+            left: activeCode.left + 1,
+            width: Math.max(0, activeCode.width - 2),
+          }}
           onPointerDown={(event) => event.stopPropagation()}
           onMouseDown={(event) => { if (!(event.target as HTMLElement | null)?.closest('.app-select-trigger')) event.preventDefault(); }}
         >
-          <AppSelect
-            preserveFocus
-            className="code-lang-select"
-            aria-label="代码块语言"
-            value={activeCode.lang}
-            onChange={(event) => {
-              const nextLang = event.target.value;
-              activeCode.el.setAttribute('data-lang', nextLang);
-              const host = editorRef.current;
-              if (host) {
-                useStore.getState().pushSnapshot('structure');
-                lastWritten.current = serialize(host);
-                updateBlock(blockId, { html: lastWritten.current }, { history: false });
-              }
-              setActiveCode((cur) => (cur ? { ...cur, lang: nextLang } : null));
-            }}
-          >
-            {CODE_LANGUAGES.map((item) => (
-              <option key={item.value} value={item.value}>{item.label}</option>
-            ))}
-          </AppSelect>
+          {readOnly ? (
+            <span className="code-lang-badge">
+              {CODE_LANGUAGES.find((item) => item.value === activeCode.lang)?.label ?? activeCode.lang}
+            </span>
+          ) : (
+            <AppSelect
+              preserveFocus
+              className="code-lang-select"
+              aria-label="代码块语言"
+              value={activeCode.lang}
+              onChange={(event) => {
+                const nextLang = event.target.value;
+                activeCode.el.setAttribute('data-lang', nextLang);
+                const host = editorRef.current;
+                if (host) {
+                  useStore.getState().pushSnapshot('structure');
+                  lastWritten.current = serialize(host);
+                  updateBlock(blockId, { html: lastWritten.current }, { history: false });
+                }
+                setActiveCode((cur) => (cur ? { ...cur, lang: nextLang } : null));
+              }}
+            >
+              {CODE_LANGUAGES.map((item) => (
+                <option key={item.value} value={item.value}>{item.label}</option>
+              ))}
+            </AppSelect>
+          )}
           <div className="code-block-chrome-actions">
             <button
               type="button"
@@ -320,7 +332,7 @@ export function TextBlockOverlays({
               title="复制代码"
               aria-label="复制代码"
               onClick={() => {
-                const codeText = activeCode.el.querySelector('code')?.textContent ?? activeCode.el.textContent ?? '';
+                const codeText = extractCodeBlockText(activeCode.el);
                 void navigator.clipboard?.writeText(codeText).then(() => {
                   setCopiedCode(true);
                   window.setTimeout(() => setCopiedCode(false), 1400);
@@ -330,51 +342,55 @@ export function TextBlockOverlays({
               <FluentIcon icon={copiedCode ? Checkmark24Regular : Copy24Regular} size={12} />
               <span>{copiedCode ? '已复制' : '复制'}</span>
             </button>
-            <button
-              type="button"
-              className="code-chrome-btn"
-              title="在代码块下方继续输入 (Shift+Enter)"
-              aria-label="在代码块下方继续输入"
-              onClick={() => exitContainerToParagraph(activeCode.el)}
-            >
-              <FluentIcon icon={ArrowEnterLeft24Regular} size={12} />
-            </button>
-            <button
-              type="button"
-              className="code-chrome-btn is-danger"
-              title="删除代码块"
-              aria-label="删除代码块"
-              onClick={() => {
-                const host = editorRef.current;
-                const fallbackFocus = activeCode.el.nextElementSibling ?? activeCode.el.previousElementSibling;
-                useStore.getState().pushSnapshot('structure');
-                activeCode.el.remove();
-                setActiveCode(null);
-                if (host) {
-                  if (isVisuallyEmpty(host.innerHTML)) {
-                    host.innerHTML = '<p><br></p>';
-                  }
-                  lastWritten.current = serialize(host);
-                  updateBlock(blockId, { html: lastWritten.current }, { history: false });
-                  const target = (fallbackFocus && host.contains(fallbackFocus) ? fallbackFocus : host.firstElementChild) as HTMLElement | null;
-                  if (target) {
-                    const r = document.createRange();
-                    r.selectNodeContents(target);
-                    r.collapse(true);
-                    const sel = window.getSelection();
-                    sel?.removeAllRanges();
-                    sel?.addRange(r);
-                  }
-                }
-              }}
-            >
-              <FluentIcon icon={Delete24Regular} size={12} />
-            </button>
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  className="code-chrome-btn"
+                  title="在代码块下方继续输入 (Shift+Enter)"
+                  aria-label="在代码块下方继续输入"
+                  onClick={() => exitContainerToParagraph(activeCode.el)}
+                >
+                  <FluentIcon icon={ArrowEnterLeft24Regular} size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="code-chrome-btn is-danger"
+                  title="删除代码块"
+                  aria-label="删除代码块"
+                  onClick={() => {
+                    const host = editorRef.current;
+                    const fallbackFocus = activeCode.el.nextElementSibling ?? activeCode.el.previousElementSibling;
+                    useStore.getState().pushSnapshot('structure');
+                    activeCode.el.remove();
+                    setActiveCode(null);
+                    if (host) {
+                      if (isVisuallyEmpty(host.innerHTML)) {
+                        host.innerHTML = '<p><br></p>';
+                      }
+                      lastWritten.current = serialize(host);
+                      updateBlock(blockId, { html: lastWritten.current }, { history: false });
+                      const target = (fallbackFocus && host.contains(fallbackFocus) ? fallbackFocus : host.firstElementChild) as HTMLElement | null;
+                      if (target) {
+                        const r = document.createRange();
+                        r.selectNodeContents(target);
+                        r.collapse(true);
+                        const sel = window.getSelection();
+                        sel?.removeAllRanges();
+                        sel?.addRange(r);
+                      }
+                    }
+                  }}
+                >
+                  <FluentIcon icon={Delete24Regular} size={12} />
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}
 
-      {!mobile && activeCallout && activeCallout.el.isConnected && (
+      {!mobile && !readOnly && activeCallout && activeCallout.el.isConnected && (
         <div
           className="callout-chrome"
           contentEditable={false}
@@ -441,7 +457,7 @@ export function TextBlockOverlays({
         </div>
       )}
 
-      {!mobile && activeDivider && activeDivider.el.isConnected && (() => {
+      {!mobile && !readOnly && activeDivider && activeDivider.el.isConnected && (() => {
         const currentHex = normalizeDividerColorHex(activeDivider.color);
         const applyColor = (nextColor: string) => {
           const el = activeDivider.el;

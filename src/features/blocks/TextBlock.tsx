@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../../store';
-import { BLOCK_INDENT_STEP, CALLOUT_VARIANTS, changeIndentSelection, CODE_LANGUAGES, clipboardHasRichContent, convertLineToInlineTableAtCaret, exec, FONT_OPTIONS, FONT_SIZES, handleSmartPaste, hasUnreadableLocalImages, insertPastedClipboard, insertPlainTextAtCaret, isVisuallyEmpty, outdentSelectionLineStart, parsePreferredTableWidth, plainTextTableToHtml, sanitizePastedHtml, serializeRichTextElement, SWATCHES, textToHtml } from '../../editor';
+import { BLOCK_INDENT_STEP, CALLOUT_VARIANTS, changeIndentSelection, CODE_LANGUAGES, clipboardHasRichContent, convertLineToInlineTableAtCaret, exec, FONT_OPTIONS, FONT_SIZES, handleSmartPaste, hasUnreadableLocalImages, insertPastedClipboard, insertPlainTextAtCaret, insertPlainTextInCodeBlock, isVisuallyEmpty, outdentSelectionLineStart, parsePreferredTableWidth, plainTextTableToHtml, sanitizePastedHtml, serializeRichTextElement, SWATCHES, textToHtml } from '../../editor';
 import { looksLikeMarkdown, markdownToHtml } from '../../markdownImport';
 import { getUiPreferences } from '../settings/uiPreferences';
 import { setToastAction } from '../../shared/ui/toastAction';
@@ -1591,11 +1591,12 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     const selection = window.getSelection();
     const anchorNode = selection?.anchorNode ?? null;
     const anchorEl = anchorNode instanceof Element ? anchorNode : anchorNode?.parentElement ?? null;
-    if (anchorEl?.closest('pre.code-block')) {
-      const plain = event.clipboardData?.getData('text/plain');
-      if (plain) {
-        event.preventDefault();
-        document.execCommand('insertText', false, plain);
+    const codePre = anchorEl?.closest<HTMLPreElement>('pre.code-block');
+    if (codePre && ref.current?.contains(codePre)) {
+      event.preventDefault();
+      const plain = event.clipboardData?.getData('text/plain') ?? '';
+      if (plain && insertPlainTextInCodeBlock(codePre, plain)) {
+        commitContent(ref.current);
       }
       return;
     }
@@ -1797,6 +1798,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return;
     const node = selection.anchorNode;
     if (!node || node.nodeType !== Node.TEXT_NODE) return;
+    if (node.parentElement?.closest('pre, code, .inline-equation, a, .callout-head, .toggle-summary')) return;
     const offset = selection.anchorOffset;
     if (offset < 2) return;
     const text = node.textContent ?? '';
@@ -2879,6 +2881,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
         updateBlock,
         exitContainerToParagraph,
         deleteTodoBeforeCaret,
+        clearActiveCode: () => setActiveCode(null),
         syncOutlineFolding,
         isFormulaEditing: () => Boolean(formulaEditRef.current),
         confirmFormulaEdit,
@@ -3086,6 +3089,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     <TextBlockOverlays
       blockId={block.id}
       mobile={mobile}
+      readOnly={isReadOnly}
       editorRef={ref}
       lastWritten={lastWritten}
       serialize={serialize}

@@ -262,25 +262,33 @@ export function useDesktopShortcuts({
         return;
       }
 
+      const selAnchor = window.getSelection()?.anchorNode ?? null;
+      const selAnchorEl = selAnchor instanceof Element ? selAnchor : selAnchor?.parentElement ?? null;
+      const inCodeBlock = Boolean(selAnchorEl?.closest('pre.code-block'));
+
       if (isShortcutActive(event, customShortcuts, shortcutEnabled, 'insertLink')) {
+        if (inCodeBlock) { event.preventDefault(); return; }
         event.preventDefault();
         state.openLinkPicker(true);
         return;
       }
 
       if (isShortcutActive(event, customShortcuts, shortcutEnabled, 'highlight')) {
+        if (inCodeBlock) { event.preventDefault(); return; }
         event.preventDefault();
         applyInlineStyle({ 'background-color': state.highlightColor }, false);
         return;
       }
 
       if (mod && event.shiftKey && (event.key === '=' || event.key === '+')) {
+        if (inCodeBlock) { event.preventDefault(); return; }
         event.preventDefault();
         document.execCommand('superscript');
         return;
       }
 
       if (mod && event.shiftKey && (event.key === '.' || event.key === '>')) {
+        if (inCodeBlock) { event.preventDefault(); return; }
         event.preventDefault();
         document.execCommand('subscript');
         return;

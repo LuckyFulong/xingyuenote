@@ -5,6 +5,8 @@ import {
   BLOCK_INDENT_STEP,
   changeIndentSelection,
   convertLineToInlineTableAtCaret,
+  extractCodeBlockText,
+  insertPlainTextInCodeBlock,
   isVisuallyEmpty,
   outdentSelectionLineStart,
 } from '../../editor';
@@ -73,6 +75,7 @@ export interface TextBlockKeyDownContext<TSlash extends { query: string; index: 
   updateBlock: (id: string, patch: Partial<Block>) => void;
   exitContainerToParagraph: (container: HTMLElement) => void;
   deleteTodoBeforeCaret: (host: HTMLElement) => boolean;
+  clearActiveCode?: () => void;
   syncOutlineFolding: () => void;
   isFormulaEditing: () => boolean;
   confirmFormulaEdit: (moveBelow?: boolean) => boolean;
@@ -102,6 +105,7 @@ export function handleTextBlockKeyDown<TSlash extends { query: string; index: nu
   updateBlock,
   exitContainerToParagraph,
   deleteTodoBeforeCaret,
+  clearActiveCode,
   syncOutlineFolding,
   isFormulaEditing,
   confirmFormulaEdit,
@@ -321,11 +325,15 @@ export function handleTextBlockKeyDown<TSlash extends { query: string; index: nu
   // Inside <pre class="code-block">: Tab / Shift+Tab indent/outdent, Shift+Enter exits below.
   const codePre = caretElement?.closest<HTMLPreElement>('pre.code-block');
   if (codePre && ref.current?.contains(codePre)) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (key === 'b' || key === 'i' || key === 'u')) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
+      const codeEl = caretElement?.closest('code') ?? codePre.querySelector('code') ?? codePre;
+      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
       if (event.shiftKey) {
-        const codeEl = codePre.querySelector('code') ?? codePre;
-        const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
         if (range && codeEl.contains(range.startContainer)) {
           const probe = document.createRange();
           probe.selectNodeContents(codeEl);
@@ -344,14 +352,24 @@ export function handleTextBlockKeyDown<TSlash extends { query: string; index: nu
             return '';
           });
           if (totalRemoved > 0) {
-            codeEl.textContent = raw.slice(0, lineStart) + updated + raw.slice(endIdx);
+            const nextText = raw.slice(0, lineStart) + updated + raw.slice(endIdx);
+            codeEl.textContent = nextText;
+            if (nextText.length === 0 || nextText.endsWith('\n')) {
+              codeEl.appendChild(document.createElement('br'));
+            }
             const textNode = codeEl.firstChild;
-            if (textNode && selection) {
-              const nextStart = Math.max(lineStart, startIdx - removedBeforeStart);
-              const nextEnd = Math.max(nextStart, endIdx - totalRemoved);
+            if (selection) {
               const nextRange = document.createRange();
-              nextRange.setStart(textNode, Math.min(nextStart, textNode.textContent?.length ?? 0));
-              nextRange.setEnd(textNode, Math.min(nextEnd, textNode.textContent?.length ?? 0));
+              if (textNode && textNode.nodeType === Node.TEXT_NODE) {
+                const maxLen = textNode.textContent?.length ?? 0;
+                const nextStart = Math.max(lineStart, startIdx - removedBeforeStart);
+                const nextEnd = Math.max(nextStart, endIdx - totalRemoved);
+                nextRange.setStart(textNode, Math.min(nextStart, maxLen));
+                nextRange.setEnd(textNode, Math.min(nextEnd, maxLen));
+              } else {
+                nextRange.setStart(codeEl, 0);
+                nextRange.collapse(true);
+              }
               selection.removeAllRanges();
               selection.addRange(nextRange);
             }
@@ -363,7 +381,48 @@ export function handleTextBlockKeyDown<TSlash extends { query: string; index: nu
           }
         }
       } else {
-        document.execCommand('insertText', false, '  ');
+        if (range && codeEl.contains(range.startContainer)) {
+          const probe = document.createRange();
+          probe.selectNodeContents(codeEl);
+          probe.setEnd(range.startContainer, range.startOffset);
+          const startIdx = probe.toString().length;
+          probe.setEnd(range.endContainer, range.endOffset);
+          const endIdx = probe.toString().length;
+          const raw = codeEl.textContent ?? '';
+          const lineStart = raw.lastIndexOf('\n', Math.max(0, startIdx - 1)) + 1;
+          if (!range.collapsed && (raw.slice(startIdx, endIdx).includes('\n') || startIdx === lineStart)) {
+            const slice = raw.slice(lineStart, endIdx);
+            const updated = slice.replace(/^/gm, '  ');
+            const addedTotal = updated.length - slice.length;
+            const nextText = raw.slice(0, lineStart) + updated + raw.slice(endIdx);
+            codeEl.textContent = nextText;
+            if (nextText.endsWith('\n')) {
+              codeEl.appendChild(document.createElement('br'));
+            }
+            const textNode = codeEl.firstChild;
+            if (textNode && textNode.nodeType === Node.TEXT_NODE && selection) {
+              const maxLen = textNode.textContent?.length ?? 0;
+              const nextRange = document.createRange();
+              nextRange.setStart(textNode, Math.min(startIdx + 2, maxLen));
+              nextRange.setEnd(textNode, Math.min(endIdx + addedTotal, maxLen));
+              selection.removeAllRanges();
+              selection.addRange(nextRange);
+            }
+            const host = ref.current;
+            if (host) {
+              lastWritten.current = serialize(host);
+              updateBlock(blockId, { html: lastWritten.current });
+            }
+            return;
+          }
+        }
+        if (insertPlainTextInCodeBlock(codePre, '  ')) {
+          const host = ref.current;
+          if (host) {
+            lastWritten.current = serialize(host);
+            updateBlock(blockId, { html: lastWritten.current });
+          }
+        }
       }
       return;
     }
@@ -374,8 +433,79 @@ export function handleTextBlockKeyDown<TSlash extends { query: string; index: nu
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
-      document.execCommand('insertText', false, '\n');
+      if (insertPlainTextInCodeBlock(codePre, '\n')) {
+        const host = ref.current;
+        if (host) {
+          lastWritten.current = serialize(host);
+          updateBlock(blockId, { html: lastWritten.current });
+        }
+      }
       return;
+    }
+    if ((event.key === 'Backspace' || event.key === 'Delete') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      if (selection && range && codePre.contains(range.startContainer) && codePre.contains(range.endContainer)) {
+        const beforeProbe = document.createRange();
+        beforeProbe.selectNodeContents(codePre);
+        beforeProbe.setEnd(range.startContainer, range.startOffset);
+        const beforeEmpty = beforeProbe.toString().replace(/\u200b/g, '').length === 0;
+        if (!range.collapsed) {
+          const afterProbe = document.createRange();
+          afterProbe.selectNodeContents(codePre);
+          afterProbe.setStart(range.endContainer, range.endOffset);
+          const afterEmpty = afterProbe.toString().replace(/\u200b/g, '').length === 0;
+          if (beforeEmpty && afterEmpty) {
+            event.preventDefault();
+            codePre.innerHTML = '<code><br></code>';
+            const newCode = codePre.querySelector('code');
+            if (newCode) {
+              const nextRange = document.createRange();
+              nextRange.setStart(newCode, 0);
+              nextRange.collapse(true);
+              selection.removeAllRanges();
+              selection.addRange(nextRange);
+            }
+            const host = ref.current;
+            if (host) {
+              lastWritten.current = serialize(host);
+              updateBlock(blockId, { html: lastWritten.current });
+            }
+            return;
+          }
+        } else if (event.key === 'Backspace' && beforeEmpty) {
+          event.preventDefault();
+          if (extractCodeBlockText(codePre) === '') {
+            const prev = codePre.previousElementSibling;
+            const next = codePre.nextElementSibling;
+            const host = ref.current;
+            useStore.getState().pushSnapshot('structure');
+            codePre.remove();
+            clearActiveCode?.();
+            if (host) {
+              if (isVisuallyEmpty(host.innerHTML)) {
+                host.innerHTML = '<p><br></p>';
+              }
+              const target = (
+                prev && host.contains(prev)
+                  ? prev
+                  : next && host.contains(next)
+                    ? next
+                    : host.firstElementChild
+              ) as HTMLElement | null;
+              if (target) {
+                const nextRange = document.createRange();
+                nextRange.selectNodeContents(target);
+                nextRange.collapse(!(prev && target === prev));
+                selection.removeAllRanges();
+                selection.addRange(nextRange);
+              }
+              lastWritten.current = serialize(host);
+              updateBlock(blockId, { html: lastWritten.current });
+            }
+          }
+          return;
+        }
+      }
     }
   }
 

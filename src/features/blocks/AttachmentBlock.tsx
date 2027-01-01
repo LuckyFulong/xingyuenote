@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowDownload24Regular,
   Checkmark24Regular,
   Copy24Regular,
   Delete24Regular,
-  Dismiss24Regular,
   Document24Regular,
   DocumentCode24Regular,
   DocumentTable24Regular,
@@ -33,6 +31,7 @@ import { useStore } from '../../store';
 import type { AttachmentVariant, Block } from '../../types';
 import { isAudioAttachment } from '../audio/audioRecorder';
 import { AudioAttachmentCard } from './AudioAttachmentCard';
+import { AttachmentPreviewModal } from './AttachmentPreviewModal';
 import { isPdfAttachment } from './pdfPrintout';
 import { PdfPrintoutDialog, type PdfPrintoutTarget } from './PdfPrintoutDialog';
 
@@ -61,12 +60,7 @@ export function AttachmentBlock({ block, mobile = false, readOnly = false }: { b
 
   useEffect(() => {
     if (!preview) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPreview(null);
-    };
-    window.addEventListener('keydown', onKey, true);
     return () => {
-      window.removeEventListener('keydown', onKey, true);
       if (preview.mode === 'pdf' && preview.url?.startsWith('blob:')) {
         URL.revokeObjectURL(preview.url);
       }
@@ -384,45 +378,17 @@ export function AttachmentBlock({ block, mobile = false, readOnly = false }: { b
         </ContextMenu>
       )}
 
-      {preview && createPortal(
-        <div className="overlay" onMouseDown={() => setPreview(null)}>
-          <div
-            className="attachment-preview-dialog fluent-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`预览：${att.name}`}
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <div className="dialog-head">
-              <h2>{att.name}</h2>
-              <div style={{ display: 'inline-flex', gap: 6 }}>
-                {nativeShell && (
-                  <button type="button" className="btn compact" onClick={() => void handleOpenNative()}>
-                    <FluentIcon icon={Open24Regular} size={14} /> 用系统应用打开
-                  </button>
-                )}
-                <button type="button" className="btn compact" onClick={() => void handleDownload()}>
-                  <FluentIcon icon={ArrowDownload24Regular} size={14} /> 下载
-                </button>
-                <button type="button" className="icon-btn" aria-label="关闭预览" onClick={() => setPreview(null)}>
-                  <FluentIcon icon={Dismiss24Regular} size={16} />
-                </button>
-              </div>
-            </div>
-            <div className="attachment-preview-body">
-              {preview.mode === 'pdf' && preview.url ? (
-                <iframe
-                  className="attachment-pdf-frame"
-                  src={preview.url}
-                  title={att.name}
-                />
-              ) : (
-                <pre className="attachment-text-pre">{preview.text ?? ''}</pre>
-              )}
-            </div>
-          </div>
-        </div>,
-        document.body,
+      {preview && (
+        <AttachmentPreviewModal
+          name={att.name}
+          mode={preview.mode}
+          text={preview.text}
+          url={preview.url}
+          nativeShell={nativeShell}
+          onOpenNative={() => void handleOpenNative()}
+          onDownload={() => void handleDownload()}
+          onClose={() => setPreview(null)}
+        />
       )}
 
       {printoutTarget && (

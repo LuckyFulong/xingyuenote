@@ -233,7 +233,9 @@ textarea,
 .history-preview,
 .split-pane-surface .prose,
 .split-pane-surface .prose *,
-.settings-selectable {
+.settings-selectable,
+.attachment-preview-body,
+.attachment-text-pre {
   user-select: text;
   -webkit-user-select: text;
 }
@@ -5534,6 +5536,9 @@ img.remote-image-missing {
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 .ink-block-wrap {
@@ -6493,17 +6498,12 @@ body.has-format-painter .cell-editable {
   overflow-wrap: anywhere;
   word-break: break-word;
   display: block;
-}
-
-.prose pre.code-block code:empty::before,
-.prose pre.code-block code:has(> br:only-child)::before {
-  content: '在此输入代码… (Shift+Enter 跳出代码块)';
-  color: var(--text-muted);
-  pointer-events: none;
+  min-height: 1.55em;
 }
 
 .code-block-chrome {
   position: absolute;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6524,6 +6524,16 @@ body.has-format-painter .cell-editable {
   color: var(--text-secondary);
   font-size: 11px;
   cursor: pointer;
+}
+
+.code-lang-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  user-select: none;
 }
 
 .code-block-chrome-actions {

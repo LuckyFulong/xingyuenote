@@ -883,6 +883,13 @@ export function insertPlainTextAtCaret(text: string): boolean {
   host.focus({ preventScroll: true });
   selection.removeAllRanges();
   selection.addRange(range);
+  const startEl = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+  const codePre = startEl?.closest<HTMLPreElement>('pre.code-block');
+  if (codePre && host.contains(codePre)) {
+    const ok = insertPlainTextInCodeBlock(codePre, text);
+    if (ok) host.dispatchEvent(new Event('input', { bubbles: true }));
+    return ok;
+  }
   const ok = exec('insertText', text);
   if (ok) host.dispatchEvent(new Event('input', { bubbles: true }));
   return ok;
@@ -2040,6 +2047,98 @@ function insertStructuralElement(
   return true;
 }
 
+function extractCodeContainerText(container: Node): string {
+  const nodes = Array.from(container.childNodes);
+  let out = '';
+  for (let i = 0; i < nodes.length; i += 1) {
+    const child = nodes[i];
+    if (child.nodeType === 3) {
+      out += child.textContent ?? '';
+    } else if (child.nodeType === 1) {
+      const el = child as Element;
+      const tag = el.tagName?.toUpperCase() ?? '';
+      if (tag === 'BR') {
+        // Ignore a single trailing sentinel <br> kept purely for caret placement.
+        if (i < nodes.length - 1) out += '\n';
+      } else if (tag === 'CODE' || tag === 'DIV' || tag === 'P') {
+        if (i > 0) {
+          const prev = nodes[i - 1];
+          const prevEndsWithNewline = prev.nodeType === 3 && (prev.textContent ?? '').endsWith('\n');
+          if (!prevEndsWithNewline) out += '\n';
+        }
+        out += extractCodeContainerText(el);
+      } else {
+        out += extractCodeContainerText(el);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Extract plain text from a `<pre class="code-block">`, handling both a single
+ * `<code>` child (with a trailing sentinel `<br>`) and legacy blocks that were
+ * split into multiple sibling `<code>` elements on Enter.
+ */
+export function extractCodeBlockText(pre: Element): string {
+  const childCodes = Array.from(pre.childNodes).filter(
+    (node): node is Element => node.nodeType === 1 && (node as Element).tagName?.toUpperCase() === 'CODE',
+  );
+  if (childCodes.length > 1) {
+    return childCodes.map((code) => extractCodeContainerText(code)).join('\n').replace(/\u200b/g, '');
+  }
+  if (childCodes.length === 1) {
+    return extractCodeContainerText(childCodes[0]).replace(/\u200b/g, '');
+  }
+  return extractCodeContainerText(pre).replace(/\u200b/g, '');
+}
+
+/**
+ * Insert plain text (including newlines) inside a `<pre class="code-block">`
+ * without letting Chromium split the `<code>` container into sibling nodes.
+ */
+export function insertPlainTextInCodeBlock(codePre: HTMLPreElement, rawText: string): boolean {
+  const text = rawText.replace(/\r\n?/g, '\n');
+  const selection = window.getSelection();
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  if (!selection || !range || !codePre.contains(range.startContainer)) return false;
+
+  let codeEl = (
+    (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest('code')
+    ?? codePre.querySelector('code')
+  );
+  if (!codeEl) {
+    codeEl = document.createElement('code');
+    codePre.appendChild(codeEl);
+  }
+
+  range.deleteContents();
+  if (range.startContainer === codePre) {
+    range.selectNodeContents(codeEl);
+    range.collapse(false);
+  }
+
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+
+  const scopeEl = codeEl.contains(node) ? codeEl : codePre;
+  if (text.endsWith('\n')) {
+    const probe = document.createRange();
+    probe.setStartAfter(node);
+    probe.setEnd(scopeEl, scopeEl.childNodes.length);
+    if (probe.toString().length === 0 && !probe.cloneContents().querySelector('br')) {
+      node.after(document.createElement('br'));
+    }
+  }
+
+  const next = document.createRange();
+  next.setStartAfter(node);
+  next.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(next);
+  return true;
+}
+
 export function insertCodeBlock(lang = 'plaintext'): boolean {
   const range = currentEditorRange();
   if (!range) return false;
@@ -2052,7 +2151,7 @@ export function insertCodeBlock(lang = 'plaintext'): boolean {
   if (selected) code.textContent = selected;
   else code.innerHTML = '<br>';
   pre.appendChild(code);
-  return insertStructuralElement(pre, code, { collapseToEnd: Boolean(selected) });
+  return insertStructuralElement(pre, code, { collapseToEnd: Boolean(selected), avoidNestSelector: 'pre.code-block' });
 }
 
 export function insertCalloutBox(kind: 'info' | 'tip' | 'warn' | 'important' = 'info'): boolean {

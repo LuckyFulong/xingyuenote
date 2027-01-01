@@ -28,7 +28,7 @@ import { resolveAssetBlob } from './assets';
 import { tableBlockToDocument } from './tableDocument';
 import { getTableStylePreset, readInlineTableStyle } from './tableStyles';
 import { listMarkerStyle } from './listFormatting';
-import { escapeHtml, safeLinkHref } from './editor';
+import { escapeHtml, extractCodeBlockText, safeLinkHref } from './editor';
 import { arrowHeadPoints, smoothStrokeSvgPath, strokesBoundingBox } from './inkGeometry';
 
 /** A freeform canvas has no page flow, so Word export linearises it in y order. */
@@ -614,7 +614,7 @@ async function nodesToDocx(
         break;
       case 'PRE': {
         const lang = el.getAttribute('data-lang');
-        const codeText = (el.querySelector('code')?.textContent ?? el.textContent ?? '').replace(/\u200b/g, '');
+        const codeText = extractCodeBlockText(el);
         const lines = codeText.replace(/\n$/, '').split(/\r?\n/);
         const codeShading: ParagraphShading = { fill: 'F4F6F8' };
         const codeBorder: ParagraphBorderLeft = { style: BorderStyle.SINGLE, size: 12, space: 8, color: 'D0D7DE' };

@@ -800,8 +800,10 @@ export function TextBlockContextMenus({
                     const pre = startEl?.closest('pre.code-block');
                     if (host && pre && host.contains(pre) && sel) {
                       host.focus({ preventScroll: true });
+                      const childCodes = Array.from(pre.children).filter((el) => el.tagName === 'CODE');
+                      const selectTarget = childCodes.length === 1 ? childCodes[0] : pre;
                       const r = document.createRange();
-                      r.selectNodeContents(pre);
+                      r.selectNodeContents(selectTarget);
                       sel.removeAllRanges();
                       sel.addRange(r);
                     }

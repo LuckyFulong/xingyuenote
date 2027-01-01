@@ -3,6 +3,7 @@ import test from 'node:test';
 import { prepareBackup } from './backup.ts';
 import { completeOneDriveAuth } from './cloudProviders.ts';
 import { computeBusinessSnapshotHash, validateWebDavEndpoint } from './cloudSync.ts';
+import { extractCodeBlockText } from './editor.ts';
 import { cloneBlock, estimateHistoryEntryBytes, trimHistoryStack } from './history.ts';
 import {
   clearPendingPkceSession,
@@ -420,4 +421,40 @@ test('PERF-06: cloneBlock deep-copies ink pressures and trimHistoryStack enforce
   assert.equal(trimmed.length, 3);
   assert.equal(trimmed[0].label, 'step-6');
   assert.ok(estimateHistoryEntryBytes(stack[0]) > 2_000_000);
+});
+
+test('extractCodeBlockText preserves newlines across single <code>, sentinel <br>, inner <br>, and legacy multi-<code> blocks', () => {
+  const txt = (textContent: string) => ({ nodeType: 3, textContent, childNodes: [] });
+  const el = (tagName: string, childNodes: unknown[] = []) => ({ nodeType: 1, tagName, childNodes });
+
+  assert.equal(
+    extractCodeBlockText(el('PRE', [el('CODE', [txt('const a = 1;')])]) as unknown as Element),
+    'const a = 1;',
+  );
+  assert.equal(
+    extractCodeBlockText(el('PRE', [el('CODE', [el('BR')])]) as unknown as Element),
+    '',
+  );
+  assert.equal(
+    extractCodeBlockText(el('PRE', [el('CODE', [txt('line1\n'), el('BR')])]) as unknown as Element),
+    'line1\n',
+  );
+  assert.equal(
+    extractCodeBlockText(el('PRE', [el('CODE', [txt('line1'), el('BR'), txt('line2\u200b'), el('BR')])]) as unknown as Element),
+    'line1\nline2',
+  );
+  assert.equal(
+    extractCodeBlockText(el('PRE', [
+      el('CODE', [txt('12312')]),
+      el('CODE', [txt('123')]),
+      el('CODE', [el('BR')]),
+      el('CODE', [txt('123')]),
+      el('CODE', [el('BR')]),
+    ]) as unknown as Element),
+    '12312\n123\n\n123\n',
+  );
+  assert.equal(
+    extractCodeBlockText(el('PRE', [el('CODE', [el('DIV', [txt('a')]), el('DIV', [el('BR')]), el('DIV', [txt('b')])])]) as unknown as Element),
+    'a\n\nb',
+  );
 });
