@@ -103,8 +103,18 @@ public class MynoteNativePlugin extends Plugin {
     private static final Set<String> ALLOWED_METHODS = new HashSet<>(Arrays.asList(
         "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "PROPFIND", "MKCOL"
     ));
-    private final ExecutorService executor = Executors.newFixedThreadPool(4, runnable -> {
+    private final ExecutorService executor = Executors.newFixedThreadPool(8, runnable -> {
         Thread thread = new Thread(runnable, "mynote-native-http");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final ExecutorService sqliteExecutor = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "mynote-native-sqlite");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final ExecutorService longPollExecutor = Executors.newCachedThreadPool(runnable -> {
+        Thread thread = new Thread(runnable, "mynote-native-poll");
         thread.setDaemon(true);
         return thread;
     });
@@ -126,7 +136,7 @@ public class MynoteNativePlugin extends Plugin {
 
     @Override
     protected void handleOnPause() {
-        executor.execute(() -> {
+        sqliteExecutor.execute(() -> {
             synchronized (SQLITE_LOCK) {
                 if (nativeSqliteDb != null && nativeSqliteDb.isOpen()) {
                     try (Cursor c = nativeSqliteDb.rawQuery("PRAGMA wal_checkpoint(PASSIVE)", null)) {
@@ -583,9 +593,7 @@ public class MynoteNativePlugin extends Plugin {
 
     private void shareBytes(String filename, String mimeType, byte[] bytes) throws IOException {
         File cacheDir = new File(getContext().getCacheDir(), "exports");
-        if (!cacheDir.exists() && !cacheDir.mkdirs()) {
-            throw new IOException("无法创建缓存目录");
-        }
+        ensureDirectory(cacheDir, "无法创建缓存目录");
         File file = new File(cacheDir, filename);
         try (FileOutputStream fos = new FileOutputStream(file)) {
             fos.write(bytes);
@@ -617,9 +625,7 @@ public class MynoteNativePlugin extends Plugin {
             try {
                 byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
                 File cacheDir = new File(getContext().getCacheDir(), "exports");
-                if (!cacheDir.exists() && !cacheDir.mkdirs()) {
-                    throw new IOException("无法创建缓存目录");
-                }
+                ensureDirectory(cacheDir, "无法创建缓存目录");
                 File file = new File(cacheDir, filename);
                 try (FileOutputStream fos = new FileOutputStream(file)) {
                     fos.write(bytes);
@@ -684,20 +690,23 @@ public class MynoteNativePlugin extends Plugin {
         return cleaned.isEmpty() ? "bin" : cleaned;
     }
 
+    private static void ensureDirectory(File dir, String errMsg) throws IOException {
+        if (dir.isDirectory()) return;
+        if (!dir.mkdirs() && !dir.isDirectory()) {
+            throw new IOException(errMsg);
+        }
+    }
+
     private File getVaultAttachmentsRoot() throws IOException {
         File root = new File(new File(getContext().getFilesDir(), "vault"), "attachments");
-        if (!root.exists() && !root.mkdirs()) {
-            throw new IOException("无法创建本地附件目录");
-        }
+        ensureDirectory(root, "无法创建本地附件目录");
         return root;
     }
 
     private File resolveVaultAttachmentFile(String hash, String safeExt) throws IOException {
         File root = getVaultAttachmentsRoot();
         File bucket = new File(root, hash.substring(0, 2));
-        if (!bucket.exists() && !bucket.mkdirs()) {
-            throw new IOException("无法创建附件分桶目录");
-        }
+        ensureDirectory(bucket, "无法创建附件分桶目录");
         return new File(bucket, hash + "." + safeExt);
     }
 
@@ -744,18 +753,22 @@ public class MynoteNativePlugin extends Plugin {
                 }
                 File target = resolveVaultAttachmentFile(hash, safeExt);
                 File tmpDir = new File(getVaultAttachmentsRoot(), ".tmp");
-                if (!tmpDir.exists()) tmpDir.mkdirs();
+                ensureDirectory(tmpDir, "无法创建附件临时目录");
                 File tmp = new File(tmpDir, hash + "-" + System.nanoTime() + ".tmp");
                 try (FileOutputStream fos = new FileOutputStream(tmp)) {
                     fos.write(bytes);
                     fos.flush();
                     try { fos.getFD().sync(); } catch (Exception ignored) {}
                 }
-                if (target.exists()) {
+                if (target.isFile() && target.length() > 0) {
                     tmp.delete();
                 } else if (!tmp.renameTo(target)) {
-                    tmp.delete();
-                    throw new IOException("提交附件文件失败");
+                    if (target.isFile() && target.length() > 0) {
+                        tmp.delete();
+                    } else {
+                        tmp.delete();
+                        throw new IOException("提交附件文件失败");
+                    }
                 }
                 JSObject ret = new JSObject();
                 ret.put("path", target.getAbsolutePath());
@@ -857,7 +870,7 @@ public class MynoteNativePlugin extends Plugin {
                     return;
                 }
                 File openDir = new File(new File(getVaultAttachmentsRoot(), ".open"), hash.substring(0, 8));
-                if (!openDir.exists()) openDir.mkdirs();
+                ensureDirectory(openDir, "无法创建附件打开目录");
                 File launchFile = new File(openDir, displayName);
                 if (!launchFile.exists() || launchFile.length() != source.length()) {
                     try (FileInputStream in = new FileInputStream(source); FileOutputStream out = new FileOutputStream(launchFile)) {
@@ -1061,7 +1074,8 @@ public class MynoteNativePlugin extends Plugin {
             return;
         }
 
-        executor.execute(() -> {
+        ExecutorService targetExecutor = rawUrl.contains("/api/lan/head") ? longPollExecutor : executor;
+        targetExecutor.execute(() -> {
             try {
                 JSObject result;
                 if ("PROPFIND".equals(method) || "MKCOL".equals(method)) {
@@ -1165,6 +1179,16 @@ public class MynoteNativePlugin extends Plugin {
             try {
                 String hash = validateSha256(rawSha);
                 String safeExt = sanitizeExt(rawExt);
+                File existing = findExistingVaultAttachment(hash, safeExt);
+                if (existing != null && existing.length() > 0) {
+                    JSObject ret = new JSObject();
+                    ret.put("status", 200);
+                    ret.put("ok", true);
+                    ret.put("bytes", existing.length());
+                    ret.put("headers", new JSObject());
+                    call.resolve(ret);
+                    return;
+                }
                 URL initialUrl = validateTargetUrl(rawUrl, false, false, "");
                 boolean initialWasHttps = "https".equalsIgnoreCase(initialUrl.getProtocol());
                 String initialHost = initialUrl.getHost();
@@ -1216,7 +1240,7 @@ public class MynoteNativePlugin extends Plugin {
                     }
                     File target = resolveVaultAttachmentFile(hash, safeExt);
                     File tmpDir = new File(getVaultAttachmentsRoot(), ".tmp");
-                    if (!tmpDir.exists()) tmpDir.mkdirs();
+                    ensureDirectory(tmpDir, "无法创建附件临时目录");
                     File tmp = new File(tmpDir, hash + "-dl-" + System.nanoTime() + ".tmp");
                     long total = 0;
                     try (InputStream is = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(tmp)) {
@@ -1236,11 +1260,15 @@ public class MynoteNativePlugin extends Plugin {
                         throw err;
                     }
                     conn.disconnect();
-                    if (target.exists()) {
+                    if (target.isFile() && target.length() > 0) {
                         tmp.delete();
                     } else if (!tmp.renameTo(target)) {
-                        tmp.delete();
-                        throw new IOException("提交下载附件失败");
+                        if (target.isFile() && target.length() > 0) {
+                            tmp.delete();
+                        } else {
+                            tmp.delete();
+                            throw new IOException("提交下载附件失败");
+                        }
                     }
                     JSObject ret = new JSObject();
                     ret.put("status", status);
@@ -2026,9 +2054,7 @@ public class MynoteNativePlugin extends Plugin {
             return nativeSqliteDb;
         }
         File vaultDir = new File(getContext().getFilesDir(), "vault");
-        if (!vaultDir.exists() && !vaultDir.mkdirs()) {
-            throw new IOException("无法创建本地数据库目录");
-        }
+        ensureDirectory(vaultDir, "无法创建本地数据库目录");
         File dbFile = new File(vaultDir, "xingyuenote.db");
         SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(dbFile, null);
         db.enableWriteAheadLogging();
@@ -2058,7 +2084,7 @@ public class MynoteNativePlugin extends Plugin {
     public void sqliteGet(PluginCall call) {
         String store = call.getString("store", "");
         String id = call.getString("id", "");
-        executor.execute(() -> {
+        sqliteExecutor.execute(() -> {
             synchronized (SQLITE_LOCK) {
                 try {
                     SQLiteDatabase db = getNativeSqliteDbLocked();
@@ -2083,7 +2109,7 @@ public class MynoteNativePlugin extends Plugin {
     public void sqliteGetAll(PluginCall call) {
         String store = call.getString("store", "");
         String parentId = call.getString("parentId", null);
-        executor.execute(() -> {
+        sqliteExecutor.execute(() -> {
             synchronized (SQLITE_LOCK) {
                 try {
                     SQLiteDatabase db = getNativeSqliteDbLocked();
@@ -2113,7 +2139,7 @@ public class MynoteNativePlugin extends Plugin {
     public void sqliteFindBySha256(PluginCall call) {
         String store = call.getString("store", "");
         String sha256 = call.getString("sha256", "");
-        executor.execute(() -> {
+        sqliteExecutor.execute(() -> {
             synchronized (SQLITE_LOCK) {
                 try {
                     SQLiteDatabase db = getNativeSqliteDbLocked();
@@ -2137,7 +2163,7 @@ public class MynoteNativePlugin extends Plugin {
     @PluginMethod
     public void sqliteListIds(PluginCall call) {
         String store = call.getString("store", "");
-        executor.execute(() -> {
+        sqliteExecutor.execute(() -> {
             synchronized (SQLITE_LOCK) {
                 try {
                     SQLiteDatabase db = getNativeSqliteDbLocked();
@@ -2163,7 +2189,7 @@ public class MynoteNativePlugin extends Plugin {
     @PluginMethod
     public void sqliteCount(PluginCall call) {
         String store = call.getString("store", "");
-        executor.execute(() -> {
+        sqliteExecutor.execute(() -> {
             synchronized (SQLITE_LOCK) {
                 try {
                     SQLiteDatabase db = getNativeSqliteDbLocked();
@@ -2193,7 +2219,7 @@ public class MynoteNativePlugin extends Plugin {
             call.resolve(ret);
             return;
         }
-        executor.execute(() -> {
+        sqliteExecutor.execute(() -> {
             synchronized (SQLITE_LOCK) {
                 SQLiteDatabase db = null;
                 boolean inTx = false;
@@ -2415,9 +2441,7 @@ public class MynoteNativePlugin extends Plugin {
             File partFile = null;
             try {
                 File updatesDir = new File(getContext().getCacheDir(), "updates");
-                if (!updatesDir.exists() && !updatesDir.mkdirs()) {
-                    throw new IOException("无法创建更新缓存目录");
-                }
+                ensureDirectory(updatesDir, "无法创建更新缓存目录");
                 File finalFile = new File(updatesDir, "xingyuenote-" + safeVersion + ".apk");
                 partFile = new File(updatesDir, "xingyuenote-" + safeVersion + ".apk.part");
 

@@ -18,7 +18,7 @@ pub const DEFAULT_PAIRING_WINDOW_SECS: u64 = 120;
 const MAX_HEADER_BYTES: usize = 32 * 1024;
 const MAX_TEXT_BODY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_VAULT_BODY_BYTES: usize = 512 * 1024 * 1024;
-const MAX_CONCURRENT_LAN_CONNECTIONS: usize = 8;
+const MAX_CONCURRENT_LAN_CONNECTIONS: usize = 32;
 const MAX_CONCURRENT_SSE_CONNECTIONS: usize = 6;
 const PAIR_MAX_FAILURES: u32 = 5;
 const PAIR_LOCKOUT_SECS: u64 = 60;
@@ -733,6 +733,58 @@ fn metadata_etag(meta: &fs::Metadata) -> String {
     format!("fs-{mtime_ms}-{size}")
 }
 
+#[cfg(windows)]
+fn atomic_replace_file_once(src: &Path, dst: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(
+            lp_existing_file_name: *const u16,
+            lp_new_file_name: *const u16,
+            dw_flags: u32,
+        ) -> i32;
+    }
+
+    let src_w: Vec<u16> = src.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let dst_w: Vec<u16> = dst.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let ok = unsafe {
+        MoveFileExW(
+            src_w.as_ptr(),
+            dst_w.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(windows))]
+fn atomic_replace_file_once(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::rename(src, dst)
+}
+
+fn atomic_replace_file_with_retry(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let delays_ms = [25u64, 50, 75, 100, 125, 150];
+    let mut last_err = None;
+    for delay in delays_ms {
+        match atomic_replace_file_once(src, dst) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                last_err = Some(err);
+                std::thread::sleep(Duration::from_millis(delay));
+            }
+        }
+    }
+    atomic_replace_file_once(src, dst).or_else(|err| Err(last_err.unwrap_or(err)))
+}
+
 fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("无法创建目录：{e}"))?;
@@ -741,9 +793,10 @@ fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> Result<(), String> {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("tmp");
-    let tmp = target.with_file_name(format!(".{file_name}.{}.tmp", now_millis()));
+    let seq = ENTROPY_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = target.with_file_name(format!(".{file_name}.{}.{seq}.tmp", now_millis()));
     fs::write(&tmp, bytes).map_err(|e| format!("写入临时文件失败：{e}"))?;
-    fs::rename(&tmp, target).map_err(|e| {
+    atomic_replace_file_with_retry(&tmp, target).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("原子替换文件失败：{e}")
     })
@@ -945,6 +998,7 @@ fn stream_body_to_atomic_file(
     head: &HttpRequestHead,
     target: &Path,
     max_body: usize,
+    skip_if_exists: bool,
 ) -> Result<usize, String> {
     if head.content_length > max_body {
         return Err("请求体超出安全限制".to_string());
@@ -1002,11 +1056,22 @@ fn stream_body_to_atomic_file(
     }
     drop(file);
 
-    fs::rename(&tmp, target).map_err(|e| {
+    if skip_if_exists && target.is_file() && fs::metadata(target).map(|m| m.len() > 0).unwrap_or(false) {
         let _ = fs::remove_file(&tmp);
-        format!("原子替换文件失败：{e}")
-    })?;
-    Ok(written)
+        return Ok(written);
+    }
+
+    match atomic_replace_file_with_retry(&tmp, target) {
+        Ok(()) => Ok(written),
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            if skip_if_exists && target.is_file() && fs::metadata(target).map(|m| m.len() > 0).unwrap_or(false) {
+                Ok(written)
+            } else {
+                Err(format!("原子替换文件失败：{e}"))
+            }
+        }
+    }
 }
 
 fn stream_file_response(
@@ -1615,6 +1680,7 @@ fn handle_client(
                     &req_head,
                     &target_path,
                     MAX_VAULT_BODY_BYTES,
+                    true,
                 ) {
                     Ok(bytes) => {
                         send_json(
@@ -1752,7 +1818,7 @@ pub fn start_lan_sync_thread(app: AppHandle, state: Arc<LanSyncState>) {
                     });
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(150));
+                    std::thread::sleep(Duration::from_millis(15));
                 }
                 Err(_) => {
                     std::thread::sleep(Duration::from_millis(200));
@@ -1838,6 +1904,34 @@ mod tests {
             .err()
             .expect("second device should be rejected after auto-close");
         assert!(second_err.contains("未开启配对通道"));
+    }
+
+    #[test]
+    fn atomic_write_bytes_handles_sequential_and_concurrent_overwrites() {
+        let base = std::env::temp_dir().join(format!("xy-lan-atomic-{}", now_millis()));
+        let target = base.join("pages").join("sample.json");
+        let _ = fs::remove_dir_all(&base);
+        atomic_write_bytes(&target, br#"{"v":1}"#).expect("first write");
+        atomic_write_bytes(&target, br#"{"v":2}"#).expect("overwrite");
+        assert_eq!(fs::read_to_string(&target).unwrap(), r#"{"v":2}"#);
+
+        let handles: Vec<_> = (0..6)
+            .map(|i| {
+                let t = target.clone();
+                std::thread::spawn(move || {
+                    for j in 0..8 {
+                        let body = format!(r#"{{"t":{i},"j":{j}}}"#);
+                        atomic_write_bytes(&t, body.as_bytes()).expect("concurrent write");
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().expect("thread join");
+        }
+        let final_text = fs::read_to_string(&target).expect("final read");
+        assert!(final_text.starts_with("{\"t\":"));
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

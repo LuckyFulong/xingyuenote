@@ -236,7 +236,7 @@ async function runIncrementalCloudSync(
       for (let localAttempt = 0; localAttempt < 3; localAttempt += 1) {
         if (signal.aborted) throw new Error('同步已取消');
         await flush();
-        const startGen = getGeneration();
+        let expectedGen = getGeneration();
         const state = useStore.getState();
         const assets = await listAssets();
         const localTemplates = loadCustomTemplates();
@@ -248,7 +248,7 @@ async function runIncrementalCloudSync(
         };
         const beforeRemoteCommit = async () => {
           await flush();
-          if (getGeneration() !== startGen) {
+          if (getGeneration() !== expectedGen) {
             throw new GenerationConflictError();
           }
         };
@@ -257,7 +257,21 @@ async function runIncrementalCloudSync(
           newAssets: typeof assets,
           customTemplates?: typeof localTemplates,
         ) => {
-          await useStore.getState().applySyncMerge(snapshot, newAssets, startGen, customTemplates);
+          await useStore.getState().applySyncMerge(snapshot, newAssets, expectedGen, customTemplates);
+          expectedGen = getGeneration();
+        };
+        const onPullCheckpoint = async (
+          snapshot: typeof localSnapshot,
+          newAssets: typeof assets,
+        ): Promise<boolean> => {
+          try {
+            await useStore.getState().applySyncMerge(snapshot, newAssets, expectedGen);
+            expectedGen = getGeneration();
+            return true;
+          } catch (err) {
+            if (err instanceof GenerationConflictError) return false;
+            throw err;
+          }
         };
 
         try {
@@ -270,6 +284,7 @@ async function runIncrementalCloudSync(
               localTemplates,
               beforeRemoteCommit,
               applyMerged,
+              onPullCheckpoint,
               resolutions,
               entityResolutions,
               signal,
@@ -288,6 +303,7 @@ async function runIncrementalCloudSync(
               localTemplates,
               beforeRemoteCommit,
               applyMerged,
+              onPullCheckpoint,
               resolutions,
               entityResolutions,
               signal,
@@ -374,6 +390,7 @@ async function runIncrementalCloudSync(
                 localTemplates,
                 beforeRemoteCommit,
                 applyMerged,
+                onPullCheckpoint,
                 resolutions,
                 entityResolutions,
                 signal,
@@ -390,6 +407,7 @@ async function runIncrementalCloudSync(
               localTemplates,
               beforeRemoteCommit,
               applyMerged,
+              onPullCheckpoint,
               resolutions,
               entityResolutions,
               signal,

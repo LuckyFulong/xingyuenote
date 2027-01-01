@@ -516,7 +516,12 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
     if (!activeChannelConfigured) return '请先在下方完成配置';
     if (syncBusy || autoSyncState.phase === 'syncing') return syncPhase || '正在同步…';
     if (autoSyncState.phase === 'conflict') return '检测到多端冲突，后台同步已暂停';
-    if (autoSyncState.phase === 'backoff') return `网络/文件占用，自动退避重试（第 ${autoSyncState.retryCount} 次）`;
+    if (autoSyncState.phase === 'backoff') {
+      const reason = autoSyncState.lastError?.trim();
+      return reason
+        ? `同步重试中（第 ${autoSyncState.retryCount} 次）：${reason}`
+        : `网络波动，自动退避重试（第 ${autoSyncState.retryCount} 次）`;
+    }
     if (autoSyncState.phase === 'pending') return `待同步 ${autoSyncState.dirtyCount} 项变更（停笔后自动推送）`;
     if (!autoSync.enabled) return '后台自动同步已暂停（仅手动）';
     return activeLastSyncAt

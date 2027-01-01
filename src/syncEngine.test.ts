@@ -314,3 +314,159 @@ test('encrypted block ciphertext edits change page contentHash and trigger incre
   assert.equal(second.status, 'pushed');
   assert.equal(second.stats.pushedPages, 1);
 });
+
+test('runIncrementalSync checkpoints large pulls in waves and resumes without re-downloading saved pages', async () => {
+  const remotePages = Array.from({ length: 60 }, (_, i) => makePage(`pg-${String(i).padStart(2, '0')}`, `Page ${i}`, 2000 + i));
+  const remoteBlocks = remotePages.map((p, i) => makeTextBlock(`blk-${i}`, p.id, `<p>Body ${i}</p>`));
+  const transport = createMemoryTransport();
+
+  // Seed 60 pages on the remote host.
+  const seedSnap = baseSnapshot(remotePages, remoteBlocks);
+  const seeded = await runIncrementalSync({
+    transport,
+    localSnapshot: seedSnap,
+    localAssets: [],
+    baseManifest: null,
+    deviceId: 'dev-host',
+    applyMerged: async () => {},
+  });
+  assert.equal(seeded.status, 'pushed');
+
+  // Client pulls in waves of 25 (newest first by updatedAt); page 05 sits in wave 3 and fails on attempt #1.
+  let failOnce = true;
+  const fetchedPaths: string[] = [];
+  const flakyTransport: RemoteTransport = {
+    id: 'mem:flaky',
+    preferredConcurrency: 3,
+    async getText(relPath) {
+      if (relPath.startsWith('pages/')) fetchedPaths.push(relPath);
+      if (failOnce && relPath.includes('pg-05.')) {
+        failOnce = false;
+        throw new Error('simulated transient disconnect at page 05');
+      }
+      return transport.getText(relPath);
+    },
+    async putText(relPath, text) {
+      return transport.putText(relPath, text);
+    },
+  };
+
+  let clientSnap = baseSnapshot([], []);
+  let clientManifest: SyncManifest | null = null;
+  let checkpoints = 0;
+
+  await assert.rejects(
+    () => runIncrementalSync({
+      transport: flakyTransport,
+      localSnapshot: clientSnap,
+      localAssets: [],
+      baseManifest: clientManifest,
+      deviceId: 'dev-phone',
+      checkpointBatchSize: 25,
+      onPullCheckpoint: async (snap, _assets, cpManifest) => {
+        checkpoints += 1;
+        clientSnap = snap;
+        clientManifest = cpManifest;
+        return true;
+      },
+      applyMerged: async (snap) => {
+        clientSnap = snap;
+      },
+    }),
+    /simulated transient disconnect/,
+  );
+
+  assert.equal(checkpoints, 2, 'first 50 pages must be checkpointed in two waves of 25');
+  assert.equal(clientSnap.pages.length, 50);
+  assert.equal(Object.keys(clientManifest!.pages).length, 50);
+
+  // Resume with checkpointed state -> only remaining 10 pages are fetched.
+  fetchedPaths.length = 0;
+  const resumed = await runIncrementalSync({
+    transport: flakyTransport,
+    localSnapshot: clientSnap,
+    localAssets: [],
+    baseManifest: clientManifest,
+    deviceId: 'dev-phone',
+    checkpointBatchSize: 25,
+    onPullCheckpoint: async (snap, _assets, cpManifest) => {
+      clientSnap = snap;
+      clientManifest = cpManifest;
+      return true;
+    },
+    applyMerged: async (snap) => {
+      clientSnap = snap;
+    },
+  });
+
+  assert.equal(resumed.status, 'pulled');
+  assert.equal(resumed.stats.pulledPages, 10, 'resumed sync must only pull the remaining 10 pages');
+  assert.equal(fetchedPaths.length, 10, 'already-checkpointed pages must not be re-downloaded');
+  assert.equal(clientSnap.pages.length, 60);
+});
+
+test('runIncrementalSync enforces global asset transfer concurrency cap across concurrent pages', async () => {
+  const mkBlob = (label: string) => new Blob([`asset-payload-${label}`], { type: 'text/plain' });
+  const assets: Asset[] = Array.from({ length: 12 }, (_, i) => ({
+    id: `ast-${i}`,
+    blob: mkBlob(`item-${i}`),
+    mime: 'text/plain',
+    name: `file-${i}.txt`,
+    naturalWidth: 0,
+    naturalHeight: 0,
+    createdAt: 1000,
+  }));
+  const pages = Array.from({ length: 4 }, (_, pi) => makePage(`p-${pi}`, `P${pi}`, 2000));
+  const blocks = pages.map((p, pi) => {
+    const imgs = [0, 1, 2].map((k) => `<img data-asset-id="ast-${pi * 3 + k}" />`).join('');
+    return makeTextBlock(`b-${pi}`, p.id, `<p>${imgs}</p>`);
+  });
+
+  const mem = createMemoryTransport();
+  await runIncrementalSync({
+    transport: mem,
+    localSnapshot: baseSnapshot(pages, blocks),
+    localAssets: assets,
+    baseManifest: null,
+    deviceId: 'dev-a',
+    applyMerged: async () => {},
+  });
+
+  let activeAssets = 0;
+  let peakAssets = 0;
+  const meteredTransport: RemoteTransport = {
+    id: 'mem:metered',
+    preferredConcurrency: 3,
+    async getText(relPath) {
+      if (relPath.startsWith('assets/')) {
+        activeAssets += 1;
+        if (activeAssets > peakAssets) peakAssets = activeAssets;
+        await new Promise((r) => setTimeout(r, 15));
+        try {
+          return await mem.getText(relPath);
+        } finally {
+          activeAssets -= 1;
+        }
+      }
+      return mem.getText(relPath);
+    },
+    async putText(relPath, text) {
+      return mem.putText(relPath, text);
+    },
+  };
+
+  let pulled = baseSnapshot([], []);
+  const res = await runIncrementalSync({
+    transport: meteredTransport,
+    localSnapshot: pulled,
+    localAssets: [],
+    baseManifest: null,
+    deviceId: 'dev-b',
+    applyMerged: async (snap) => { pulled = snap; },
+  });
+
+  assert.equal(res.status, 'pulled');
+  assert.equal(res.stats.downloadedAssets, 12);
+  assert.ok(peakAssets <= 3, `expected peak concurrent asset transfers <= 3, got ${peakAssets}`);
+  assert.equal(pulled.pages.length, 4);
+});

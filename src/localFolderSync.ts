@@ -10,6 +10,7 @@ import {
   type IncrementalSyncResult,
   type PageConflictResolution,
   type RemoteTransport,
+  type SyncManifest,
 } from './syncEngine.ts';
 import type { Asset } from './types.ts';
 
@@ -221,6 +222,7 @@ export async function syncIncrementalWithLocalFolder(params: {
   localTemplates?: readonly PageTemplate[];
   beforeRemoteCommit?: () => Promise<void> | void;
   applyMerged: (snapshot: Snapshot, newAssets: Asset[], customTemplates?: PageTemplate[]) => Promise<void>;
+  onPullCheckpoint?: (snapshot: Snapshot, newAssets: Asset[], checkpointManifest: SyncManifest) => Promise<boolean | void>;
   resolutions?: Record<string, PageConflictResolution>;
   entityResolutions?: Record<string, EntityConflictResolution>;
   transformTransport?: (transport: RemoteTransport) => RemoteTransport;
@@ -229,7 +231,7 @@ export async function syncIncrementalWithLocalFolder(params: {
   signal?: AbortSignal;
   onProgress?: (phase: string) => void;
 }): Promise<{ config: LocalFolderSyncConfig; result: IncrementalSyncResult }> {
-  const { config, localSnapshot, localAssets, localTemplates, beforeRemoteCommit, applyMerged, resolutions, entityResolutions, transformTransport, persistConfig = true, signal, onProgress } = params;
+  const { config, localSnapshot, localAssets, localTemplates, beforeRemoteCommit, applyMerged, onPullCheckpoint, resolutions, entityResolutions, transformTransport, persistConfig = true, signal, onProgress } = params;
   const rootDir = config.rootDir.trim();
   if (!rootDir) {
     throw new Error('请先在设置中选择本地同步文件夹。');
@@ -255,6 +257,13 @@ export async function syncIncrementalWithLocalFolder(params: {
     deviceId: config.deviceId,
     beforeRemoteCommit,
     applyMerged,
+    onPullCheckpoint: onPullCheckpoint
+      ? async (snapshot, newAssets, checkpointManifest) => {
+          const ok = await onPullCheckpoint(snapshot, newAssets, checkpointManifest);
+          if (ok !== false) await saveBaseManifestAsync(baseKey, checkpointManifest);
+          return ok;
+        }
+      : undefined,
     resolutions,
     entityResolutions,
     onProgress,

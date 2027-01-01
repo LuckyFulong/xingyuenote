@@ -20,6 +20,7 @@ import {
   type IncrementalSyncResult,
   type PageConflictResolution,
   type RemoteTransport,
+  type SyncManifest,
 } from './syncEngine.ts';
 import type { Asset } from './types.ts';
 
@@ -354,6 +355,41 @@ function encodeRelPath(relPath: string): string {
     .join('/');
 }
 
+const LAN_RETRY_DELAYS_MS = [250, 750, 1800];
+
+function isRetryableLanError(err: unknown): boolean {
+  if (err instanceof RemotePreconditionError) return false;
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/已取消|AbortError|配对已失效|401/.test(msg)) return false;
+  return /HTTP\s*50[234]|同步服务繁忙|network|fetch|socket|reset|timeout|ECONN|broken pipe|failed to fetch|网络请求失败|上传附件失败|下载附件失败|无法创建附件|提交.*附件/i.test(msg);
+}
+
+async function withLanRetry<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    if (signal?.aborted) throw new Error('同步已取消');
+    try {
+      return await fn();
+    } catch (err) {
+      if (signal?.aborted || attempt >= LAN_RETRY_DELAYS_MS.length || !isRetryableLanError(err)) {
+        throw err;
+      }
+      const delay = LAN_RETRY_DELAYS_MS[attempt++];
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, delay);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new Error('同步已取消'));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+  }
+}
+
 export function createLanTransport(config: LanSyncConfig, signal?: AbortSignal): RemoteTransport {
   const origin = normalizeLanHostUrl(config.hostUrl);
   const authHeaders = {
@@ -361,7 +397,7 @@ export function createLanTransport(config: LanSyncConfig, signal?: AbortSignal):
   };
   const baseKey = `lan:${origin.toLowerCase()}`;
 
-  const getTextWithMeta = async (relPath: string) => {
+  const getTextWithMeta = async (relPath: string) => withLanRetry(async () => {
     const res = await platformHttp(`${origin}/api/lan/fs/${encodeRelPath(relPath)}`, {
       method: 'GET',
       headers: authHeaders,
@@ -375,14 +411,14 @@ export function createLanTransport(config: LanSyncConfig, signal?: AbortSignal):
       throw new Error(`局域网读取失败（HTTP ${res.status}）`);
     }
     return { text: res.text, etag: res.headers?.etag ?? null };
-  };
+  }, signal);
 
   const putTextIfMatch = async (
     relPath: string,
     text: string,
     expectedEtag: string | null,
     contentType = 'application/json; charset=utf-8',
-  ): Promise<string | null> => {
+  ): Promise<string | null> => withLanRetry(async () => {
     const headers: Record<string, string> = {
       ...authHeaders,
       'Content-Type': contentType,
@@ -408,60 +444,75 @@ export function createLanTransport(config: LanSyncConfig, signal?: AbortSignal):
       throw new Error(`局域网写入失败（HTTP ${res.status}）`);
     }
     return res.headers?.etag ?? null;
-  };
+  }, signal);
 
   const baseTransport: RemoteTransport = {
     id: baseKey,
     supportsCas: true,
+    preferredConcurrency: 3,
     async getText(relPath: string) {
       const { text } = await getTextWithMeta(relPath);
       return text;
     },
     async putText(relPath: string, text: string, contentType = 'application/json; charset=utf-8') {
-      const res = await platformHttp(`${origin}/api/lan/fs/${encodeRelPath(relPath)}`, {
-        method: 'PUT',
-        headers: {
-          ...authHeaders,
-          'Content-Type': contentType,
-        },
-        body: text,
-        signal,
-      });
-      if (res.status === 401) {
-        throw new Error('局域网配对已失效，请重新与电脑端配对');
-      }
-      if (!res.ok) {
-        throw new Error(`局域网写入失败（HTTP ${res.status}）`);
-      }
+      await withLanRetry(async () => {
+        const res = await platformHttp(`${origin}/api/lan/fs/${encodeRelPath(relPath)}`, {
+          method: 'PUT',
+          headers: {
+            ...authHeaders,
+            'Content-Type': contentType,
+          },
+          body: text,
+          signal,
+        });
+        if (res.status === 401) {
+          throw new Error('局域网配对已失效，请重新与电脑端配对');
+        }
+        if (!res.ok) {
+          throw new Error(`局域网写入失败（HTTP ${res.status}）`);
+        }
+      }, signal);
     },
     getTextWithMeta,
     putTextIfMatch,
     async putVaultFile(_relPath: string, sha256: string, ext: string) {
       const url = `${origin}/api/lan/vault/${encodeURIComponent(sha256)}/${encodeURIComponent(ext || 'bin')}`;
       const plugin = getMynoteNativePlugin();
-      if (isCapacitorRuntime() && plugin?.webdavUploadFile) {
-        const res = await plugin.webdavUploadFile({
-          url,
-          method: 'PUT',
-          headers: authHeaders,
-          sha256,
-          ext: ext || 'bin',
-        });
-        return Boolean(res.ok);
+      const upload = plugin?.webdavUploadFile;
+      if (isCapacitorRuntime() && upload) {
+        return withLanRetry(async () => {
+          const res = await upload({
+            url,
+            method: 'PUT',
+            headers: authHeaders,
+            sha256,
+            ext: ext || 'bin',
+          });
+          if (res.status === 502 || res.status === 503 || res.status === 504) {
+            throw new Error(`局域网上传附件失败（HTTP ${res.status}）`);
+          }
+          return Boolean(res.ok);
+        }, signal);
       }
       return false;
     },
     async getVaultFile(_relPath: string, sha256: string, ext: string) {
       const url = `${origin}/api/lan/vault/${encodeURIComponent(sha256)}/${encodeURIComponent(ext || 'bin')}`;
       const plugin = getMynoteNativePlugin();
-      if (isCapacitorRuntime() && plugin?.webdavDownloadFile) {
-        const res = await plugin.webdavDownloadFile({
-          url,
-          headers: authHeaders,
-          sha256,
-          ext: ext || 'bin',
-        });
-        return res.ok ? { ok: true, bytes: res.bytes } : null;
+      const download = plugin?.webdavDownloadFile;
+      if (isCapacitorRuntime() && download) {
+        return withLanRetry(async () => {
+          const res = await download({
+            url,
+            headers: authHeaders,
+            sha256,
+            ext: ext || 'bin',
+          });
+          if (res.status === 502 || res.status === 503 || res.status === 504) {
+            throw new Error(`局域网下载附件失败（HTTP ${res.status}）`);
+          }
+          return res.ok ? { ok: true, bytes: res.bytes } : null;
+        }, signal);
       }
       return null;
     },
@@ -480,12 +531,13 @@ export async function syncIncrementalWithLan(params: {
   localTemplates?: readonly PageTemplate[];
   beforeRemoteCommit?: () => Promise<void> | void;
   applyMerged: (snapshot: Snapshot, newAssets: Asset[], customTemplates?: PageTemplate[]) => Promise<void>;
+  onPullCheckpoint?: (snapshot: Snapshot, newAssets: Asset[], checkpointManifest: SyncManifest) => Promise<boolean | void>;
   resolutions?: Record<string, PageConflictResolution>;
   entityResolutions?: Record<string, EntityConflictResolution>;
   signal?: AbortSignal;
   onProgress?: (phase: string) => void;
 }): Promise<{ config: LanSyncConfig; result: IncrementalSyncResult }> {
-  const { config, localSnapshot, localAssets, localTemplates, beforeRemoteCommit, applyMerged, resolutions, entityResolutions, signal, onProgress } = params;
+  const { config, localSnapshot, localAssets, localTemplates, beforeRemoteCommit, applyMerged, onPullCheckpoint, resolutions, entityResolutions, signal, onProgress } = params;
   if (!isLanSyncConfigured(config)) {
     throw new Error('尚未配对电脑端，请先完成局域网配对。');
   }
@@ -509,6 +561,13 @@ export async function syncIncrementalWithLan(params: {
     deviceId: config.deviceId,
     beforeRemoteCommit,
     applyMerged,
+    onPullCheckpoint: onPullCheckpoint
+      ? async (snapshot, newAssets, checkpointManifest) => {
+          const ok = await onPullCheckpoint(snapshot, newAssets, checkpointManifest);
+          if (ok !== false) await saveBaseManifestAsync(baseKey, checkpointManifest);
+          return ok;
+        }
+      : undefined,
     resolutions,
     entityResolutions,
     onProgress,

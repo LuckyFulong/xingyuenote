@@ -20,6 +20,7 @@ import {
   type PageConflictResolution,
   type RemoteConditionalText,
   type RemoteTransport,
+  type SyncManifest,
 } from './syncEngine.ts';
 import type { PageTemplate } from './pageTemplates.ts';
 import type { Snapshot } from './db.ts';
@@ -615,6 +616,7 @@ export async function syncIncrementalWithWebDav(params: {
   localTemplates?: readonly PageTemplate[];
   beforeRemoteCommit?: () => Promise<void> | void;
   applyMerged: (snapshot: Snapshot, newAssets: Asset[], customTemplates?: PageTemplate[]) => Promise<void>;
+  onPullCheckpoint?: (snapshot: Snapshot, newAssets: Asset[], checkpointManifest: SyncManifest) => Promise<boolean | void>;
   resolutions?: Record<string, PageConflictResolution>;
   entityResolutions?: Record<string, EntityConflictResolution>;
   signal?: AbortSignal;
@@ -630,6 +632,7 @@ export async function syncIncrementalWithWebDav(params: {
     localTemplates,
     beforeRemoteCommit,
     applyMerged,
+    onPullCheckpoint,
     resolutions,
     entityResolutions,
     signal,
@@ -650,6 +653,13 @@ export async function syncIncrementalWithWebDav(params: {
     deviceId: config.deviceId,
     beforeRemoteCommit,
     applyMerged,
+    onPullCheckpoint: onPullCheckpoint
+      ? async (snapshot, newAssets, checkpointManifest) => {
+          const ok = await onPullCheckpoint(snapshot, newAssets, checkpointManifest);
+          if (ok !== false) await saveBaseManifestAsync(transport.id, checkpointManifest);
+          return ok;
+        }
+      : undefined,
     resolutions,
     entityResolutions,
     onProgress,

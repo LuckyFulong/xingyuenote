@@ -6,6 +6,7 @@ import {
   extractExtFromName,
   getVaultAttachmentBlob,
   hasNativeAttachmentVault,
+  hasVaultAttachment,
   putVaultAttachment,
 } from './attachmentVault.ts';
 import { hasNativeSqlite } from './sqliteBridge.ts';
@@ -562,6 +563,31 @@ async function runWithConcurrency<T>(
   if (firstError !== null) throw firstError;
 }
 
+function createConcurrencyLimiter(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
+  const max = Math.max(1, limit);
+  let active = 0;
+  const queue: Array<() => void> = [];
+  const next = () => {
+    if (active >= max) return;
+    const run = queue.shift();
+    if (run) run();
+  };
+  return <T>(task: () => Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
+    const start = () => {
+      active += 1;
+      void Promise.resolve()
+        .then(task)
+        .then(resolve, reject)
+        .finally(() => {
+          active -= 1;
+          next();
+        });
+    };
+    if (active < max) start();
+    else queue.push(start);
+  });
+}
+
 function isUntouchedDefaultSeedPage(page: Page): boolean {
   return page.id.startsWith('pg-seed-') && page.createdAt === page.updatedAt;
 }
@@ -584,6 +610,14 @@ export async function runIncrementalSync(params: {
   /** Optional active page/section IDs to prioritize first when pulling multiple pages. */
   priorityPageId?: string | null;
   prioritySectionId?: string | null;
+  /** Optional wave checkpoint callback so large pulls can persist progress every batch. */
+  onPullCheckpoint?: (
+    snapshot: Snapshot,
+    newAssets: Asset[],
+    checkpointManifest: SyncManifest,
+  ) => Promise<boolean | void>;
+  /** Number of pages pulled per checkpoint wave (default 25). */
+  checkpointBatchSize?: number;
 }): Promise<IncrementalSyncResult> {
   const {
     transport,
@@ -601,12 +635,15 @@ export async function runIncrementalSync(params: {
     knownRemoteEtag,
     priorityPageId,
     prioritySectionId,
+    onPullCheckpoint,
+    checkpointBatchSize = 25,
   } = params;
   const syncConcurrency = Math.max(
     1,
     Math.min(SYNC_CONCURRENCY, Math.floor(transport.preferredConcurrency ?? SYNC_CONCURRENCY)),
   );
   const assetConcurrency = Math.min(4, syncConcurrency);
+  const limitAssetTransfer = createConcurrencyLimiter(assetConcurrency);
 
   // Zero-work ETag 304 fast-path: when local is clean and remote manifest ETag is unchanged,
   // skip hashing all local assets/pages and downloading manifest.json.
@@ -972,10 +1009,10 @@ export async function runIncrementalSync(params: {
         : (newAssetById.has(remoteAssetId) ? `asset-sync-${safeRandomId()}` : remoteAssetId);
       const ext = resolvedMeta.ext || (resolvedMeta.encrypted ? 'enc' : extractExtFromName(resolvedMeta.name || 'synced', resolvedMeta.mime));
 
-      // Prefer native streaming binary download directly into local CAS vault when available.
-      if (resolvedMeta.binaryFormat === 'bin' && transport.getVaultFile && hasNativeAttachmentVault()) {
-        const dl = await transport.getVaultFile(`assets/${hash}.bin`, hash, ext);
-        if (dl?.ok) {
+      // Prefer reusing existing local CAS vault file or native streaming binary download.
+      if (resolvedMeta.binaryFormat === 'bin' && hasNativeAttachmentVault()) {
+        const alreadyInVault = await hasVaultAttachment(hash, ext).catch(() => false);
+        if (alreadyInVault) {
           const asset: Asset = {
             id: targetId,
             blob: new Blob([], { type: resolvedMeta.encrypted ? 'application/octet-stream' : (resolvedMeta.mime || 'application/octet-stream') }),
@@ -985,7 +1022,7 @@ export async function runIncrementalSync(params: {
             naturalHeight: resolvedMeta.naturalHeight ?? 0,
             createdAt: Date.now(),
             sha256: hash,
-            size: resolvedMeta.size ?? dl.bytes,
+            size: resolvedMeta.size ?? 0,
             ext,
             storage: 'fs',
             ...(resolvedMeta.encrypted ? { encrypted: resolvedMeta.encrypted } : {}),
@@ -996,9 +1033,33 @@ export async function runIncrementalSync(params: {
           newAssetHashById.set(targetId, hash);
           return targetId;
         }
+        if (transport.getVaultFile) {
+          const dl = await limitAssetTransfer(() => transport.getVaultFile!(`assets/${hash}.bin`, hash, ext));
+          if (dl?.ok) {
+            const asset: Asset = {
+              id: targetId,
+              blob: new Blob([], { type: resolvedMeta.encrypted ? 'application/octet-stream' : (resolvedMeta.mime || 'application/octet-stream') }),
+              mime: resolvedMeta.mime || 'application/octet-stream',
+              name: resolvedMeta.name || 'synced',
+              naturalWidth: resolvedMeta.naturalWidth ?? 0,
+              naturalHeight: resolvedMeta.naturalHeight ?? 0,
+              createdAt: Date.now(),
+              sha256: hash,
+              size: resolvedMeta.size ?? dl.bytes,
+              ext,
+              storage: 'fs',
+              ...(resolvedMeta.encrypted ? { encrypted: resolvedMeta.encrypted } : {}),
+            };
+            downloadedAssets.push(asset);
+            downloadedByHash.set(hash, asset);
+            newAssetById.set(targetId, asset);
+            newAssetHashById.set(targetId, hash);
+            return targetId;
+          }
+        }
       }
 
-      const rawAsset = await transport.getText(`assets/${hash}.json`);
+      const rawAsset = await limitAssetTransfer(() => transport.getText(`assets/${hash}.json`));
       if (!rawAsset) throw new Error(`云端缺少资源分片：${hash}`);
       const parsed = JSON.parse(rawAsset) as SyncAssetMeta & { dataUrl: string };
       const blob = dataUrlToBlob(parsed.dataUrl, parsed.mime);
@@ -1057,6 +1118,14 @@ export async function runIncrementalSync(params: {
       return job;
     };
 
+    const mergedSections = rawMergedSections
+      .map((s) => (
+        validNotebookIds.has(s.notebookId) || !fallbackNotebookId
+          ? s
+          : { ...s, notebookId: fallbackNotebookId }
+      ))
+      .filter((s) => validNotebookIds.has(s.notebookId));
+
     const mergedPages = new Map<string, { page: Page; blocks: Block[] }>();
     for (const [pid, entry] of localPagesMap) {
       if (!deletedRemoteIds.has(pid)) {
@@ -1082,23 +1151,106 @@ export async function runIncrementalSync(params: {
     });
 
     let pulledPages = 0;
-    await runWithConcurrency(prioritizedPullIds, syncConcurrency, async (pid) => {
-      const remoteEntry = remoteManifest.pages[pid];
-      if (!remoteEntry) throw new Error(`云端清单缺少页面记录：${pid}`);
-      const payload = await loadAndVerifyRemotePage(pid, remoteEntry);
-      const idMap = new Map<string, string>();
-      const assetIds = collectBlockAssetIds(payload.blocks);
-      await runWithConcurrency(assetIds, assetConcurrency, async (astId) => {
-        const localAstId = await ensureLocalAsset(astId, payload.assets?.[astId]);
-        if (localAstId !== astId) idMap.set(astId, localAstId);
-      });
-      const mappedBlocks = payload.blocks.map((b) => rewriteAssetIdsInBlock(b, idMap));
-      mergedPages.set(pid, { page: payload.page, blocks: mappedBlocks });
-      pulledPages += 1;
-      if (prioritizedPullIds.length > 1) {
-        onProgress?.(`正在拉取页面 (${pulledPages}/${prioritizedPullIds.length})…`);
+    let flushedAssetCount = 0;
+    const waveSize = Math.max(1, Math.floor(checkpointBatchSize));
+    const useCheckpoints = Boolean(
+      onPullCheckpoint
+      && prioritizedPullIds.length > waveSize
+      && copyConflictIds.length === 0,
+    );
+    const checkpointManifestPages: Record<string, SyncPageEntry> = { ...(baseManifest?.pages ?? {}) };
+    const checkpointManifestAssets: Record<string, SyncAssetMeta> = { ...(baseManifest?.assets ?? {}) };
+    const checkpointPagesMap = new Map<string, { page: Page; blocks: Block[] }>();
+    if (useCheckpoints) {
+      for (const [pid, entry] of localPagesMap) {
+        checkpointPagesMap.set(pid, { page: entry.page, blocks: entry.blocks });
       }
-    });
+    }
+
+    for (let waveStart = 0; waveStart < prioritizedPullIds.length; waveStart += waveSize) {
+      const waveEnd = Math.min(prioritizedPullIds.length, waveStart + waveSize);
+      const waveIds = prioritizedPullIds.slice(waveStart, waveEnd);
+      await runWithConcurrency(waveIds, syncConcurrency, async (pid) => {
+        const remoteEntry = remoteManifest.pages[pid];
+        if (!remoteEntry) throw new Error(`云端清单缺少页面记录：${pid}`);
+        const payload = await loadAndVerifyRemotePage(pid, remoteEntry);
+        const idMap = new Map<string, string>();
+        const assetIds = collectBlockAssetIds(payload.blocks);
+        await runWithConcurrency(assetIds, assetConcurrency, async (astId) => {
+          const localAstId = await ensureLocalAsset(astId, payload.assets?.[astId]);
+          if (localAstId !== astId) idMap.set(astId, localAstId);
+        });
+        const mappedBlocks = payload.blocks.map((b) => rewriteAssetIdsInBlock(b, idMap));
+        const mergedEntry = { page: payload.page, blocks: mappedBlocks };
+        mergedPages.set(pid, mergedEntry);
+        if (useCheckpoints) checkpointPagesMap.set(pid, mergedEntry);
+        pulledPages += 1;
+        if (prioritizedPullIds.length > 1) {
+          onProgress?.(`正在拉取页面 (${pulledPages}/${prioritizedPullIds.length})…`);
+        }
+      });
+
+      if (useCheckpoints && onPullCheckpoint && waveEnd < prioritizedPullIds.length) {
+        const cpPages: Page[] = [];
+        const cpBlocks: Block[] = [];
+        for (const entry of checkpointPagesMap.values()) {
+          cpPages.push(entry.page);
+          cpBlocks.push(...entry.blocks);
+        }
+        const waveAssets = downloadedAssets.slice(flushedAssetCount);
+        const nextCpPages = { ...checkpointManifestPages };
+        const nextCpAssets = { ...checkpointManifestAssets };
+        for (const pid of waveIds) {
+          const remoteEntry = remoteManifest.pages[pid];
+          if (remoteEntry) nextCpPages[pid] = remoteEntry;
+          const entry = checkpointPagesMap.get(pid);
+          if (!entry) continue;
+          for (const astId of collectBlockAssetIds(entry.blocks)) {
+            const a = newAssetById.get(astId);
+            const h = newAssetHashById.get(astId);
+            if (a && h) {
+              nextCpAssets[astId] = {
+                hash: h,
+                mime: a.mime,
+                name: a.name,
+                naturalWidth: a.naturalWidth,
+                naturalHeight: a.naturalHeight,
+                ...(typeof a.size === 'number' ? { size: a.size } : a.blob.size > 0 ? { size: a.blob.size } : {}),
+                ...(a.ext ? { ext: a.ext } : {}),
+                ...(a.encrypted ? { encrypted: a.encrypted } : {}),
+              };
+            }
+          }
+        }
+        const checkpointManifest: SyncManifest = {
+          version: 2,
+          app: 'mynote',
+          updatedAt: Date.now(),
+          deviceId,
+          notebooks: mergedNotebooks,
+          sections: mergedSections,
+          pages: nextCpPages,
+          assets: nextCpAssets,
+          ...(localTemplates.length > 0 ? { customTemplates: [...localTemplates] } : {}),
+        };
+        onProgress?.(`正在保存进度 (${pulledPages}/${prioritizedPullIds.length})…`);
+        const committed = await onPullCheckpoint(
+          {
+            notebooks: mergedNotebooks,
+            sections: mergedSections,
+            pages: cpPages,
+            blocks: cpBlocks,
+          },
+          waveAssets,
+          checkpointManifest,
+        );
+        if (committed !== false) {
+          flushedAssetCount = downloadedAssets.length;
+          Object.assign(checkpointManifestPages, nextCpPages);
+          Object.assign(checkpointManifestAssets, nextCpAssets);
+        }
+      }
+    }
 
     for (const pid of copyConflictIds) {
       const remoteEntry = remoteManifest.pages[pid];
@@ -1128,14 +1280,6 @@ export async function runIncrementalSync(params: {
       toPushIds.push(copyId);
       pulledPages += 1;
     }
-
-    const mergedSections = rawMergedSections
-      .map((s) => (
-        validNotebookIds.has(s.notebookId) || !fallbackNotebookId
-          ? s
-          : { ...s, notebookId: fallbackNotebookId }
-      ))
-      .filter((s) => validNotebookIds.has(s.notebookId));
 
     const mergedTemplatesRaw = mergeEntities(
       localTemplates,
@@ -1241,7 +1385,7 @@ export async function runIncrementalSync(params: {
       if (!remoteUploadedHashes.has(h)) {
         let pending = inFlightAssetUploads.get(h);
         if (!pending) {
-          pending = (async () => {
+          pending = limitAssetTransfer(async () => {
             if (a.storage === 'fs' && transport.putVaultFile) {
               const ok = await transport.putVaultFile(`assets/${h}.bin`, h, ext, a.mime || 'application/octet-stream');
               if (ok) {
@@ -1260,7 +1404,7 @@ export async function runIncrementalSync(params: {
             uploadedFormatByHash.set(h, 'json');
             remoteUploadedHashes.add(h);
             uploadedAssets += 1;
-          })().finally(() => {
+          }).finally(() => {
             inFlightAssetUploads.delete(h);
           });
           inFlightAssetUploads.set(h, pending);
@@ -1401,7 +1545,7 @@ export async function runIncrementalSync(params: {
 
     if (localChanged) {
       onProgress?.('正在应用合并到本地数据库…');
-      await applyMerged(mergedSnapshot, downloadedAssets, mergedTemplates);
+      await applyMerged(mergedSnapshot, downloadedAssets.slice(flushedAssetCount), mergedTemplates);
     }
 
     if (pushedPages === 0 && pulledPages === 0 && !localChanged && !remoteChanged) {
