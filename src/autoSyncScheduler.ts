@@ -219,19 +219,30 @@ export class AutoSyncController {
   }
 
   /** Called when settings change (e.g. toggling auto-sync or switching channels). */
-  refreshConfig(): void {
+  refreshConfig(options?: { resetChannelState?: boolean }): void {
     if (this.disposed) return;
+    const resetChannelState = Boolean(options?.resetChannelState);
+    if (resetChannelState) {
+      this.conflictPaused = false;
+      this.retryCount = 0;
+      this.consecutiveNoopPulls = 0;
+      this.lastVisibilityPullAt = 0;
+      this.rerunAfterCurrent = false;
+      this.clearPushTimers();
+    }
     const cfg = this.getConfig();
-    if (!cfg.enabled) {
+    if (!cfg.enabled || !this.isConfigured()) {
       this.clearPushTimers();
       this.stopPeriodicPull();
       this.conflictPaused = false;
       this.retryCount = 0;
+      this.rerunAfterCurrent = false;
       this.setState({
-        phase: 'disabled',
+        phase: !cfg.enabled ? 'disabled' : 'idle',
         nextSyncAt: null,
         retryCount: 0,
         lastError: null,
+        ...(resetChannelState ? { lastAutoSyncAt: null } : {}),
       });
       return;
     }
@@ -243,7 +254,18 @@ export class AutoSyncController {
     if (this.hasDirtyWork() && !this.running) {
       this.scheduleDebouncedPush();
     } else if (!this.running) {
-      this.setState({ phase: 'idle', nextSyncAt: null });
+      this.setState({
+        phase: 'idle',
+        nextSyncAt: null,
+        ...(resetChannelState ? { lastAutoSyncAt: null, retryCount: 0, lastError: null } : {}),
+      });
+    } else if (resetChannelState) {
+      this.setState({
+        lastAutoSyncAt: null,
+        retryCount: 0,
+        lastError: null,
+        nextSyncAt: null,
+      });
     }
   }
 
@@ -648,8 +670,8 @@ export function notifyAutoSyncManualSuccess(): void {
   singleton?.notifyManualSyncSuccess();
 }
 
-export function refreshAutoSyncConfig(): void {
-  singleton?.refreshConfig();
+export function refreshAutoSyncConfig(options?: { resetChannelState?: boolean }): void {
+  singleton?.refreshConfig(options);
 }
 
 export function pauseAutoSync(): () => void {

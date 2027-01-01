@@ -205,3 +205,87 @@ test('isSyncChannelConfigured validates localfolder channel cleanly', () => {
     true,
   );
 });
+
+test('AutoSyncController clears pending, backoff, and periodic pull timers when unconfigured', async () => {
+  const clock = createFakeTimers();
+  let configured = true;
+  let calls = 0;
+  let shouldFail = true;
+  const cfg = normalizeAutoSyncConfig({
+    enabled: true,
+    idleDebounceMs: 5_000,
+    maxWaitMs: 60_000,
+    pullIntervalMs: 30_000,
+  });
+
+  const controller = new AutoSyncController({
+    getConfig: () => cfg,
+    isConfigured: () => configured,
+    runSync: async () => {
+      calls += 1;
+      if (shouldFail) return { status: 'error', message: 'transient' };
+      return { status: 'success' };
+    },
+    timers: clock.api,
+  });
+
+  controller.refreshConfig();
+  controller.markDirty(['page-1']);
+  await clock.advance(5_000);
+  assert.equal(calls, 1);
+  assert.equal(controller.getState().phase, 'backoff');
+
+  // Switch back to local-only -> must cancel backoff + periodic pull timers immediately.
+  configured = false;
+  shouldFail = false;
+  controller.refreshConfig({ resetChannelState: true });
+  assert.equal(controller.getState().phase, 'idle');
+  assert.equal(controller.getState().retryCount, 0);
+  assert.equal(controller.getState().lastError, null);
+  assert.equal(controller.getState().nextSyncAt, null);
+
+  controller.markDirty(['page-2']);
+  await clock.advance(10 * 60_000);
+  assert.equal(calls, 1, 'no sync must run while unconfigured / local-only');
+  controller.dispose();
+});
+
+test('AutoSyncController resetChannelState clears conflict pause when switching channels', async () => {
+  const clock = createFakeTimers();
+  let calls = 0;
+  let nextOutcome = { status: 'conflict', message: '旧通道冲突' };
+  const cfg = normalizeAutoSyncConfig({
+    enabled: true,
+    idleDebounceMs: 5_000,
+    maxWaitMs: 60_000,
+    pullIntervalMs: 300_000,
+  });
+
+  const controller = new AutoSyncController({
+    getConfig: () => cfg,
+    isConfigured: () => true,
+    runSync: async () => {
+      calls += 1;
+      return nextOutcome;
+    },
+    timers: clock.api,
+  });
+
+  controller.markDirty(['page-1']);
+  await clock.advance(5_000);
+  assert.equal(calls, 1);
+  assert.equal(controller.getState().phase, 'conflict');
+
+  // Switching to a new channel must clear old conflict pause, error, and resume dirty sync.
+  nextOutcome = { status: 'success', syncStatus: 'pushed' };
+  controller.refreshConfig({ resetChannelState: true });
+  assert.equal(controller.getState().lastAutoSyncAt, null);
+  assert.equal(controller.getState().lastError, null);
+  assert.equal(controller.getState().phase, 'pending');
+
+  await clock.advance(5_000);
+  assert.equal(calls, 2);
+  assert.equal(controller.getState().phase, 'idle');
+  assert.ok(controller.getState().lastAutoSyncAt !== null);
+  controller.dispose();
+});

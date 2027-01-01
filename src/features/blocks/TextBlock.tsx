@@ -14,6 +14,7 @@ import { fetchImageBlobForPaste, resolveLocalImagesInPastedHtml } from '../../pa
 import { safeId } from '../../utils';
 import { deleteAsset } from '../../db';
 import type { Block, TableData } from '../../types';
+import { readInlineTableStyle } from '../../tableStyles';
 import type { OutlineEntry } from '../../outline';
 import {
   AlignBottom24Regular,
@@ -854,6 +855,9 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
         selectedCount: count,
         inlineTableId: tableSel.table.dataset.inlineTableId ?? null,
       },
+    }));
+    window.dispatchEvent(new CustomEvent('mynote:table-style-state', {
+      detail: readInlineTableStyle(tableSel.table),
     }));
   }, [tableSel, block.html]);
 
@@ -2929,7 +2933,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     {mobile && !demoMode && mobileTable?.isConnected && <MobileTableChrome frameRef={wrapRef} table={mobileTable} grip={mobileGrip}
       onGrip={setMobileGrip} onAction={mobileTableAction} revision={block.html} border={mobileBorder}
       fill={mobilePicked.every((cell) => (cell.style.backgroundColor || 'transparent') === mobileFill) ? mobileFill : undefined}
-      header={mobileTable.classList.contains('has-header')} canMerge={mobileCanMerge} canSplit={mobileMerged.length > 0} canDelete />}
+      header={mobileTable.classList.contains('has-header')} styleState={readInlineTableStyle(mobileTable)} canMerge={mobileCanMerge} canSplit={mobileMerged.length > 0} canDelete />}
     {mobileInlineKindNow && mobileInline && (
       <div className="mobile-inline-anchor" style={{ top: Math.max(44, mobileInline.top) }} contentEditable={false}>
         <button

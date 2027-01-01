@@ -276,24 +276,11 @@ export default function App() {
     setHistoryErrorHandler(() => useStore.getState().notify('页面已保存，但版本历史保存失败'));
     const stop = initSync((pageIds) => useStore.getState().markConflict(pageIds));
     const stopAutoSync = initAutoSyncRuntime({
-      isConfigured: () => isCloudSyncActive() || (isTauriRuntime() && Boolean(loadLocalFolderSyncConfig().rootDir.trim())),
+      isConfigured: () => isCloudSyncActive(),
       runSync: async (_reason, ctx) => {
         if (isCloudSyncActive()) {
           const res = await runActiveCloudSync({
             mode: 'auto',
-            background: true,
-            hasLocalDirty: ctx.hasLocalDirty,
-          });
-          return {
-            status: res.status,
-            ...(res.status === 'success' ? { syncStatus: res.syncStatus } : {}),
-            message: res.message,
-          };
-        }
-        if (isTauriRuntime() && loadLocalFolderSyncConfig().rootDir.trim()) {
-          const res = await runActiveCloudSync({
-            channel: 'localfolder',
-            mode: 'incremental',
             background: true,
             hasLocalDirty: ctx.hasLocalDirty,
           });

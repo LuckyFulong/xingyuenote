@@ -6,6 +6,7 @@ import { useStore } from '../../store';
 import { insertAttachmentSmart } from '../../inlineAttachment';
 import { insertInlineImageDesktop } from '../../inlineImageInsert';
 import type { TableFillState } from '../../features/blocks/CellFillPalette';
+import { DEFAULT_TABLE_STYLE_STATE, readInlineTableStyle, readTableDataStyle, type TableStyleState } from '../../tableStyles';
 import { clearSelectionFormatting } from '../../tableCellFormatting';
 import {
   applyInlineStyle,
@@ -127,6 +128,7 @@ export function Ribbon({
   const [tableFill, setTableFill] = useState<TableFillState | null>(null);
   const [tableSelection, setTableSelection] = useState<{ canMerge: boolean; canSplit: boolean; selectedCount?: number; inlineTableId?: string | null } | null>(null);
   const [tableBlockActive, setTableBlockActive] = useState<{ blockId: string; selectedCount: number } | null>(null);
+  const [tableStyleState, setTableStyleState] = useState<TableStyleState>(DEFAULT_TABLE_STYLE_STATE);
   const [equationActive, setEquationActive] = useState(false);
   const [equationSize, setEquationSize] = useState(18);
   const [equationAlign, setEquationAlign] = useState<EquationAlignment>('inline');
@@ -198,8 +200,31 @@ export function Ribbon({
     if (!tableContextActive && tab === 'table') {
       setTab(tabBeforeTable.current === 'table' ? 'home' : tabBeforeTable.current);
     }
-    if (!tableContextActive || tab !== 'table') setPanel((current) => current === 'fill' ? null : current);
+    if (!tableContextActive || tab !== 'table') {
+      setPanel((current) => (current === 'fill' || current === 'border' || current === 'tableStyle') ? null : current);
+    }
   }, [tableContextActive, tab]);
+
+  useEffect(() => {
+    const onTableStyle = (event: Event) => {
+      const detail = (event as CustomEvent<TableStyleState | null>).detail;
+      if (detail) setTableStyleState(detail);
+    };
+    window.addEventListener('mynote:table-style-state', onTableStyle);
+    return () => window.removeEventListener('mynote:table-style-state', onTableStyle);
+  }, []);
+
+  useEffect(() => {
+    if (selectedTableBlock?.table) {
+      setTableStyleState(readTableDataStyle(selectedTableBlock.table));
+    }
+  }, [
+    selectedTableBlock?.id,
+    selectedTableBlock?.table?.header,
+    selectedTableBlock?.table?.stylePreset,
+    selectedTableBlock?.table?.bandedRows,
+    selectedTableBlock?.table?.firstCol,
+  ]);
 
   useEffect(() => {
     const onTableFill = (event: Event) => {
@@ -264,6 +289,7 @@ export function Ribbon({
         const cell = el.closest('td, th');
         const inlineTable = cell?.closest<HTMLTableElement>('table.inline-table');
         setActiveInlineTableId(inlineTable?.dataset.inlineTableId ?? null);
+        if (inlineTable) setTableStyleState(readInlineTableStyle(inlineTable));
         setCaret({
           inTable: Boolean(cell),
           inText: Boolean(el.closest('.block-editable')),
@@ -857,6 +883,7 @@ export function Ribbon({
               fillColor={fillColor}
               tableSelection={tableSelection}
               tableBorderSize={tableBorderSize}
+              tableStyleState={tableStyleState}
               sendTableAction={sendTableAction}
             />
           )}

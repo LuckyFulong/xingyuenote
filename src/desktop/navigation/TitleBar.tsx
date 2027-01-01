@@ -20,7 +20,7 @@ import { isTauriRuntime, listenTauriEvent, tauriInvoke } from '../../platform';
 import { toggleFocusWritingMode, useUiPreferences } from '../../features/settings/uiPreferences';
 import { getSyncCoordinatorState, promoteActiveSyncToManual, subscribeSyncCoordinator, type SyncChannel } from '../../syncCoordinator';
 import { flushAutoSyncBeforeClose, getAutoSyncState, subscribeAutoSync } from '../../autoSyncScheduler';
-import { readActiveSyncChannel, readSyncEnabled, SYNC_SETTINGS_CHANGED_EVENT } from '../../syncChannels';
+import { isSyncChannelConfigured, loadSyncChannelConfigs, readActiveSyncChannel, readSyncEnabled, SYNC_SETTINGS_CHANGED_EVENT } from '../../syncChannels';
 import { runActiveCloudSync } from '../../cloudSyncActions';
 import { getLanServerStatus, type LanSyncServerStatus } from '../../lanSync';
 
@@ -56,12 +56,14 @@ export function TitleBar({
   const autoSyncState = useSyncExternalStore(subscribeAutoSync, getAutoSyncState);
   const [syncEnabled, setSyncEnabled] = useState<boolean>(readSyncEnabled);
   const [activeChannel, setActiveChannel] = useState<SyncChannel>(readActiveSyncChannel);
+  const [configTick, setConfigTick] = useState(0);
   const [lanStatus, setLanStatus] = useState<LanSyncServerStatus | null>(null);
 
   useEffect(() => {
     const refresh = () => {
       setSyncEnabled(readSyncEnabled());
       setActiveChannel(readActiveSyncChannel());
+      setConfigTick((n) => n + 1);
     };
     window.addEventListener(SYNC_SETTINGS_CHANGED_EVENT, refresh);
     window.addEventListener('storage', refresh);
@@ -132,6 +134,13 @@ export function TitleBar({
       openSyncSettings();
       return;
     }
+    const ready = nativeWindow && channel === 'lan'
+      ? Boolean(lanStatus?.running && (lanStatus?.pairedDevices?.length ?? 0) > 0)
+      : isSyncChannelConfigured(channel, loadSyncChannelConfigs());
+    if (!ready) {
+      openSyncSettings();
+      return;
+    }
     const hasConflict = Boolean(coord.pageConflicts || coord.singleFileConflict || autoSyncState.phase === 'conflict');
     const hasBackoffError = autoSyncState.phase === 'backoff';
     if (hasConflict || hasBackoffError) {
@@ -146,13 +155,6 @@ export function TitleBar({
           ? '当前离线，修改已安全保存在本地，联网后将自动同步'
           : '当前离线，本地笔记已安全保存',
       );
-      return;
-    }
-
-    // Already synced & checked within 10s: give instant calm confirmation without redundant network traffic.
-    const lastAt = autoSyncState.lastAutoSyncAt ?? 0;
-    if (!isPending && lastAt > 0 && Date.now() - lastAt < 10_000) {
-      useStore.getState().notify('已完成同步，当前已是最新');
       return;
     }
 
@@ -189,7 +191,8 @@ export function TitleBar({
     autoSyncState.phase,
     autoSyncState.dirtyCount,
     autoSyncState.offline,
-    autoSyncState.lastAutoSyncAt,
+    nativeWindow,
+    lanStatus,
     openSyncSettings,
   ]);
 
@@ -325,14 +328,20 @@ export function TitleBar({
       <div className="titlebar-actions">
         <div className="titlebar-utilities">
           {syncEnabled && (() => {
+            const isLan = activeChannel === 'lan';
+            const pairedCount = lanStatus?.pairedDevices?.length ?? 0;
+            const channelReady = configTick >= 0 && (
+              isLan && nativeWindow
+                ? Boolean(lanStatus?.running && pairedCount > 0)
+                : isSyncChannelConfigured(activeChannel, loadSyncChannelConfigs())
+            );
             const hasConflict = Boolean(coord.pageConflicts || coord.singleFileConflict || autoSyncState.phase === 'conflict');
             const hasBackoffError = autoSyncState.phase === 'backoff';
             const isSyncing = coord.busy || autoSyncState.phase === 'syncing';
             const isManualSyncing = coord.busy && coord.manual;
             const hasIssue = !isSyncing && (hasConflict || hasBackoffError);
-            const isPending = !isSyncing && !hasIssue && (autoSyncState.dirtyCount > 0 || autoSyncState.phase === 'pending');
-            const isSynced = !isSyncing && !hasIssue && !isPending;
-            const isLan = activeChannel === 'lan';
+            const isPending = channelReady && !isSyncing && !hasIssue && (autoSyncState.dirtyCount > 0 || autoSyncState.phase === 'pending');
+            const isSynced = channelReady && !isSyncing && !hasIssue && !isPending;
             const channelLabel = activeChannel === 'lan'
               ? '局域网直连'
               : activeChannel === 'onedrive'
@@ -340,7 +349,6 @@ export function TitleBar({
                 : activeChannel === 'localfolder'
                   ? 'OneDrive 本地目录'
                   : 'WebDAV';
-            const pairedCount = lanStatus?.pairedDevices?.length ?? 0;
             const lastTimeLabel = autoSyncState.lastAutoSyncAt
               ? new Date(autoSyncState.lastAutoSyncAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
               : '';
@@ -350,21 +358,29 @@ export function TitleBar({
                 ? '检测到多端冲突，点击查看并处理'
                 : hasBackoffError
                   ? `上次同步失败（${autoSyncState.lastError || '网络波动'}），点击查看原因`
-                  : autoSyncState.offline
-                    ? (isPending ? '离线 · 本地有未推送改动，联网后自动同步' : '离线 · 本地笔记已安全保存')
-                    : isPending
-                      ? `有 ${Math.max(1, autoSyncState.dirtyCount)} 项待同步（点击立即同步 · Ctrl+Shift+S）`
-                      : isLan
-                        ? `已同步（局域网直连${pairedCount > 0 ? ` · 已配对 ${pairedCount} 台` : ''}${lastTimeLabel ? ` · ${lastTimeLabel}` : ''}）`
-                        : `已同步（${channelLabel}${lastTimeLabel ? ` · ${lastTimeLabel}` : ''}，点击检查更新）`;
+                  : !channelReady
+                    ? (isLan && nativeWindow
+                      ? (!lanStatus?.running
+                        ? '局域网直连未开启，点击前往同步设置开启'
+                        : '局域网服务已开启，尚未配对设备，点击前往扫码')
+                      : `${channelLabel} 尚未配置，点击前往同步设置`)
+                    : autoSyncState.offline
+                      ? (isPending ? '离线 · 本地有未推送改动，联网后自动同步' : '离线 · 本地笔记已安全保存')
+                      : isPending
+                        ? `有 ${Math.max(1, autoSyncState.dirtyCount)} 项待同步（点击立即同步 · Ctrl+Shift+S）`
+                        : isLan
+                          ? `已同步（局域网直连${pairedCount > 0 ? ` · 已配对 ${pairedCount} 台` : ''}${lastTimeLabel ? ` · ${lastTimeLabel}` : ''}）`
+                          : `已同步（${channelLabel}${lastTimeLabel ? ` · ${lastTimeLabel}` : ''}，点击检查更新）`;
 
             const stateClass = isManualSyncing
               ? 'is-syncing'
               : hasIssue
                 ? 'is-issue'
-                : isPending || isSyncing
-                  ? 'is-pending'
-                  : 'is-synced';
+                : !channelReady
+                  ? 'is-unready'
+                  : isPending || isSyncing
+                    ? 'is-pending'
+                    : 'is-synced';
 
             const renderMainGlyph = () => {
               if (isLan) {

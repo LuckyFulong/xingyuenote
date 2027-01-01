@@ -31,6 +31,8 @@ import {
   ToolbarIcon,
 } from '../../shared/ui/ToolbarIcons';
 import { CellFillPalette } from '../../features/blocks/CellFillPalette';
+import { TableStyleGallery } from '../../features/blocks/TableStyleGallery';
+import type { TableStyleState } from '../../tableStyles';
 import type { RibbonPanel } from './ribbonConstants';
 import { Group, IconButton } from './RibbonPrimitives';
 
@@ -41,6 +43,7 @@ interface RibbonTableTabProps {
   fillColor: string | null | undefined;
   tableSelection: { canMerge: boolean; canSplit: boolean; selectedCount?: number } | null;
   tableBorderSize: number | null;
+  tableStyleState: TableStyleState;
   sendTableAction: (action: string) => void;
 }
 
@@ -51,9 +54,11 @@ export function RibbonTableTab({
   fillColor,
   tableSelection,
   tableBorderSize,
+  tableStyleState,
   sendTableAction,
 }: RibbonTableTabProps) {
   const anchorBorder = useRef<HTMLButtonElement>(null);
+  const anchorStyle = useRef<HTMLButtonElement>(null);
   const borderLabel = tableBorderSize === 0
     ? '无边框'
     : tableBorderSize != null
@@ -194,16 +199,30 @@ export function RibbonTableTab({
 
       <Group label="结构">
         <button
+          ref={anchorStyle}
           type="button"
-          className="table-toolbar-label-btn"
-          title="切换表头"
-          aria-label="切换表头"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => sendTableAction('header')}
+          className="ribbon-border-dropdown"
+          title="表格样式（表头颜色、斑马纹、三线表）"
+          aria-label="表格样式"
+          aria-expanded={panel === 'tableStyle'}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setPanel(panel === 'tableStyle' ? null : 'tableStyle')}
         >
-          <FluentIcon icon={PanelTopGallery20Regular} size={18} />
-          <span>表头</span>
+          <FluentIcon icon={PanelTopGallery20Regular} size={16} />
+          <span>样式</span>
+          <FluentIcon icon={ChevronDown12Regular} size={12} />
         </button>
+        {panel === 'tableStyle' && (
+          <Popover anchorRef={anchorStyle} onClose={() => setPanel(null)} width={276} ariaLabel="表格样式">
+            <TableStyleGallery
+              state={tableStyleState}
+              onSelectPreset={(preset) => sendTableAction(`tableStyle:${preset}`)}
+              onToggleHeader={() => sendTableAction('header')}
+              onToggleBandedRows={() => sendTableAction('bandedRows')}
+              onToggleFirstCol={() => sendTableAction('firstCol')}
+            />
+          </Popover>
+        )}
         <IconButton compact title="清除单元格格式" onClick={() => sendTableAction('clearFormat')}><ClearFormatIcon /></IconButton>
       </Group>
     </>

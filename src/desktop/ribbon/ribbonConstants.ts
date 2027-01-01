@@ -19,6 +19,7 @@ export type RibbonPanel =
   | 'font'
   | 'fill'
   | 'border'
+  | 'tableStyle'
   | 'tableSize'
   | 'calendar'
   | 'callout'

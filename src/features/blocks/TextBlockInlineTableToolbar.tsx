@@ -19,6 +19,8 @@ import { useStore } from '../../store';
 import { FontSizeMenu } from '../../shared/ui/FontSizeMenu';
 import { Popover } from '../../shared/ui/Popover';
 import { CellFillPalette } from './CellFillPalette';
+import { TableStyleGallery } from './TableStyleGallery';
+import { readInlineTableStyle } from '../../tableStyles';
 import {
   CellAlignBottomIcon,
   CellAlignMiddleIcon,
@@ -243,7 +245,7 @@ export function TextBlockInlineTableToolbar({
   const [formulaMenuOpen, setFormulaMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [subFlipLeft, setSubFlipLeft] = useState(false);
-  const [openSub, setOpenSub] = useState<'appearance' | 'export' | null>(null);
+  const [openSub, setOpenSub] = useState<'style' | 'appearance' | 'export' | null>(null);
   const [, setMenuTick] = useState(0);
   const [colFormulaDraft, setColFormulaDraft] = useState('');
   const [cellFormulaDraft, setCellFormulaDraft] = useState('');
@@ -338,7 +340,7 @@ export function TextBlockInlineTableToolbar({
     const parsed = parseFloat(raw);
     return Number.isFinite(parsed) ? parsed : 1;
   })();
-  const hasHeader = tableSel.table.classList.contains('has-header');
+  const currentStyleState = readInlineTableStyle(tableSel.table);
   const currentTableAlign: 'left' | 'center' | 'right' = (() => {
     const ml = tableSel.table.style.marginLeft;
     const mr = tableSel.table.style.marginRight;
@@ -862,16 +864,29 @@ export function TextBlockInlineTableToolbar({
 
                   <div className="table-more-sep" />
 
-                  <button
-                    type="button"
-                    className="table-more-static-row is-clickable"
-                    role="menuitemcheckbox"
-                    aria-checked={hasHeader}
-                    onClick={() => { sendTableAction('header'); setMenuTick((n) => n + 1); }}
+                  <div
+                    className={`table-more-row table-more-subtrigger ${subFlipLeft ? 'is-flip-left' : ''} ${openSub === 'style' ? 'is-sub-open' : ''}`}
+                    role="menuitem"
+                    aria-haspopup="true"
+                    aria-expanded={openSub === 'style'}
+                    tabIndex={0}
+                    onMouseEnter={() => { updateSubFlip(); setOpenSub('style'); }}
+                    onMouseLeave={() => setOpenSub((cur) => (cur === 'style' ? null : cur))}
+                    onClick={() => { updateSubFlip(); setOpenSub((cur) => (cur === 'style' ? null : 'style')); }}
                   >
-                    <span>首行作为表头</span>
-                    <span className={`table-more-switch ${hasHeader ? 'is-on' : ''}`} aria-hidden="true" />
-                  </button>
+                    <span>表格样式</span>
+                    <span className="table-more-caret"><ToolbarIcon icon={ChevronRight24Regular} size={13} /></span>
+                    <div className="table-more-submenu" style={{ width: 264 }} onClick={(event) => event.stopPropagation()}>
+                      <TableStyleGallery
+                        compact
+                        state={currentStyleState}
+                        onSelectPreset={(preset) => { sendTableAction(`tableStyle:${preset}`); setMenuTick((n) => n + 1); }}
+                        onToggleHeader={() => { sendTableAction('header'); setMenuTick((n) => n + 1); }}
+                        onToggleBandedRows={() => { sendTableAction('bandedRows'); setMenuTick((n) => n + 1); }}
+                        onToggleFirstCol={() => { sendTableAction('firstCol'); setMenuTick((n) => n + 1); }}
+                      />
+                    </div>
+                  </div>
 
                   <div className="table-more-static-row">
                     <span>按当前列排序</span>

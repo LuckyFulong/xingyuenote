@@ -12,7 +12,7 @@ import {
 import { FluentIcon } from '../../shared/ui/FluentIcon';
 import { listAssets } from '../../db';
 import { useStore } from '../../store';
-import { consumeNativeOAuthCallbackUrl, getNativeRuntimeInfo, isCapacitorRuntime, isNativeShell, openExternalUrl } from '../../platform';
+import { consumeNativeOAuthCallbackUrl, getNativeRuntimeInfo, isCapacitorRuntime, isNativeShell, listenTauriEvent, openExternalUrl } from '../../platform';
 import {
   cancelDesktopOAuthLoopback,
   consumeBootOAuthCallback,
@@ -54,7 +54,7 @@ import {
 } from '../../syncCoordinator';
 import type { EntityConflictResolution, PageConflictResolution } from '../../syncEngine';
 import { cleanupActiveCloudOrphanAssets, runActiveCloudSync, type CloudSyncRunResult } from '../../cloudSyncActions';
-import { isSyncChannelConfigured, readActiveSyncChannel, readSyncEnabled, saveActiveSyncChannel, saveSyncEnabled } from '../../syncChannels';
+import { emitSyncSettingsChanged, isSyncChannelConfigured, readActiveSyncChannel, readSyncEnabled, saveActiveSyncChannel, saveSyncEnabled } from '../../syncChannels';
 import { getVaultInfo } from '../../attachmentVault';
 import {
   clearLocalFolderSyncConfig,
@@ -76,7 +76,7 @@ import {
   type AutoSyncConfig,
 } from '../../autoSyncScheduler';
 import { isTauriRuntime } from '../../platform';
-import { loadLanSyncConfig, setLanServerEnabled, type LanSyncConfig } from '../../lanSync';
+import { clearLanSyncConfig, getLanServerStatus, isLanSyncConfigured, loadLanSyncConfig, setLanServerEnabled, type LanSyncConfig, type LanSyncServerStatus } from '../../lanSync';
 import { LanSyncPanel } from './LanSyncPanel';
 
 function formatConflictingFieldNames(fields: string[]): string {
@@ -146,8 +146,10 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
   const [webdav, setWebdav] = useState<WebDavConfig>(() => loadWebDavConfig());
   const [oneDrive, setOneDrive] = useState<OneDriveConfig>(() => loadOneDriveConfig());
   const [localFolder, setLocalFolder] = useState<LocalFolderSyncConfig>(() => loadLocalFolderSyncConfig());
+  const [manualDirDraft, setManualDirDraft] = useState('');
   const [vaultDataDir, setVaultDataDirState] = useState('');
   const [lanConfig, setLanConfig] = useState<LanSyncConfig>(() => loadLanSyncConfig());
+  const [lanServer, setLanServer] = useState<LanSyncServerStatus | null>(null);
   const [autoSync, setAutoSync] = useState<AutoSyncConfig>(() => loadAutoSyncConfig());
   const autoSyncState = useSyncExternalStore(subscribeAutoSync, getAutoSyncState);
   const [authCallbackInput, setAuthCallbackInput] = useState('');
@@ -190,12 +192,32 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
         if (current.rootDir.trim() && isLanSyncStagePath(current.rootDir)) {
           const cleared = clearLocalFolderSyncConfig();
           setLocalFolder(cleared);
+          emitSyncSettingsChanged();
           refreshAutoSyncConfig();
         }
       })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [desktopNative]);
+
+  useEffect(() => {
+    if (!desktopNative || !syncEnabled || channel !== 'lan') {
+      setLanServer(null);
+      return;
+    }
+    let alive = true;
+    void getLanServerStatus()
+      .then((s) => { if (alive) setLanServer(s); })
+      .catch(() => {});
+    let unlisten: (() => void) | null = null;
+    void listenTauriEvent<LanSyncServerStatus>('mynote-lan-sync-status', (payload) => {
+      if (alive && payload) setLanServer(payload);
+    }).then((fn) => { unlisten = fn; });
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, [desktopNative, syncEnabled, channel]);
 
   useEffect(() => {
     let alive = true;
@@ -208,16 +230,29 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
   }, []);
 
   const toggleSyncEnabled = (next: boolean) => {
-    setSyncEnabled(next);
-    saveSyncEnabled(next);
-    if (!next && desktopNative) {
-      void setLanServerEnabled(false).catch(() => {});
+    if (!next) {
+      cancelActiveSync();
+      setSyncEnabled(false);
+      saveSyncEnabled(false);
+      if (desktopNative) {
+        void setLanServerEnabled(false).catch(() => {});
+      }
+      updateSyncCoordinator({
+        singleFileConflict: null,
+        pageConflicts: null,
+        status: '已切换为仅本机使用（多端同步已彻底停止）',
+      });
+      refreshAutoSyncConfig({ resetChannelState: true });
+      return;
     }
-    updateSyncCoordinator({ status: next ? '' : '已切换为仅本机使用（多端同步已关闭）' });
-    refreshAutoSyncConfig();
+    setSyncEnabled(true);
+    saveSyncEnabled(true);
+    updateSyncCoordinator({ singleFileConflict: null, pageConflicts: null, status: '' });
+    refreshAutoSyncConfig({ resetChannelState: true });
   };
 
   const switchChannel = (next: SyncChannel) => {
+    cancelActiveSync();
     if (!syncEnabled) {
       setSyncEnabled(true);
       saveSyncEnabled(true);
@@ -228,7 +263,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
     setChannel(next);
     updateSyncCoordinator({ singleFileConflict: null, pageConflicts: null, status: '' });
     saveActiveSyncChannel(next);
-    refreshAutoSyncConfig();
+    refreshAutoSyncConfig({ resetChannelState: true });
   };
 
   const updateAutoSync = (patch: Partial<AutoSyncConfig>) => {
@@ -245,6 +280,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
       const target = info.normalizedPath;
       const saved = saveLocalFolderSyncConfig({ ...localFolder, rootDir: target });
       setLocalFolder(saved);
+      setManualDirDraft('');
+      emitSyncSettingsChanged();
       refreshAutoSyncConfig();
       const normTarget = target.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
       const normVault = vaultDataDir.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
@@ -265,6 +302,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
     } else {
       const saved = saveLocalFolderSyncConfig({ ...localFolder, rootDir: trimmed });
       setLocalFolder(saved);
+      setManualDirDraft('');
+      emitSyncSettingsChanged();
       refreshAutoSyncConfig();
       notify('目录路径已保存');
     }
@@ -275,6 +314,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
       try {
         const next = await completeOneDriveAuth(oneDrive, rawInput);
         setOneDrive(next);
+        emitSyncSettingsChanged();
+        refreshAutoSyncConfig();
         updateSyncCoordinator({ status: `OneDrive 已授权连接${next.accountEmail ? `（${next.accountEmail}）` : ''}` });
         notify('OneDrive 授权成功');
         setAwaitingAuthCode(null);
@@ -455,10 +496,24 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
         : webdav.lastSyncAt;
 
   const activeChannelConfigured = isSyncChannelConfigured(channel, { webdav, oneDrive, localFolder, lan: lanConfig });
+  const isDesktopLanChannel = desktopNative && channel === 'lan';
+  const desktopLanRunning = Boolean(lanServer?.running);
+  const desktopLanPairedCount = lanServer?.pairedDevices?.length ?? 0;
+  const activeChannelReady = isDesktopLanChannel
+    ? (desktopLanRunning && desktopLanPairedCount > 0)
+    : activeChannelConfigured;
+
+  const hasPausedLocalFolder = Boolean(localFolder.rootDir.trim());
+  const hasPausedOneDrive = Boolean(oneDrive.accessToken || oneDrive.refreshToken);
+  const hasPausedWebDav = Boolean(webdav.endpoint.trim() && (webdav.username || webdav.password));
+  const hasPausedLanClient = !desktopNative && isLanSyncConfigured(lanConfig);
+  const hasAnyPausedBinding = hasPausedLocalFolder || hasPausedOneDrive || hasPausedWebDav || hasPausedLanClient;
 
   const autoSyncPhaseLabel = (() => {
     if (!syncEnabled) return '仅本机使用';
-    if (!activeChannelConfigured) return '请先在下方配置同步通道';
+    if (isDesktopLanChannel && !desktopLanRunning) return '局域网服务未开启（请在下方手动开启）';
+    if (isDesktopLanChannel && desktopLanPairedCount === 0) return '局域网服务已开启 · 请先在下方添加配对设备';
+    if (!activeChannelConfigured) return '请先在下方完成配置';
     if (syncBusy || autoSyncState.phase === 'syncing') return syncPhase || '正在同步…';
     if (autoSyncState.phase === 'conflict') return '检测到多端冲突，后台同步已暂停';
     if (autoSyncState.phase === 'backoff') return `网络/文件占用，自动退避重试（第 ${autoSyncState.retryCount} 次）`;
@@ -473,7 +528,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
     <section className="setting-section">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
         <h3 style={{ margin: 0 }}>
-          <FluentIcon icon={Cloud24Regular} size={15} /> 笔记同步
+          <FluentIcon icon={Cloud24Regular} size={15} /> 多端同步
         </h3>
         <div className="segmented">
           <button type="button" className={!syncEnabled ? 'is-on' : ''} onClick={() => toggleSyncEnabled(false)}>
@@ -498,9 +553,9 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
               gap: 6,
             }}
           >
-            <div style={{ fontSize: 13.5, fontWeight: 600 }}>当前为「仅本机使用」模式（所有笔记与附件只保存在本机）</div>
+            <div style={{ fontSize: 13.5, fontWeight: 600 }}>当前为「仅本机使用」模式（所有多端同步已彻底停止）</div>
             <p className="setting-note" style={{ margin: 0 }}>
-              应用不会发起任何网络同步或局域网服务。你可以在{desktopNative ? '左侧' : ''}「存储与备份」中随时指定本机非网盘目录作为本地笔记库，编辑内容停笔后自动保存。
+              应用不会再读写网盘同步目录或发起任何网络/局域网同步；删除网盘中的历史同步文件夹不会影响本机笔记与附件。你可以在{desktopNative ? '左侧' : ''}「存储与备份」中管理本机数据库目录。
             </p>
             {desktopNative && vaultDataDir && (
               <p className="setting-note" style={{ margin: 0 }}>
@@ -511,6 +566,103 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
               需要手机与电脑互传笔记时，请点击右上角「开启多端同步」，可选择<b>局域网直连</b>（无需网盘）或云盘通道。
             </p>
           </div>
+
+          {hasAnyPausedBinding && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 8,
+                border: '1px solid var(--stroke)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                已暂停的同步配置（已保留，重新开启后可直接恢复）
+              </div>
+              {hasPausedLocalFolder && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 12.5, minWidth: 0, flex: '1 1 200px' }}>
+                    <span style={{ fontWeight: 500 }}>OneDrive 本地目录：</span>
+                    <code style={{ wordBreak: 'break-all' }}>{localFolder.rootDir}</code>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn compact"
+                    onClick={() => {
+                      setLocalFolder(clearLocalFolderSyncConfig());
+                      emitSyncSettingsChanged();
+                      refreshAutoSyncConfig();
+                      notify('已解除 OneDrive 本地目录绑定（网盘与本机文件均保留）');
+                    }}
+                  >
+                    解除绑定
+                  </button>
+                </div>
+              )}
+              {hasPausedOneDrive && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 12.5 }}>
+                    <span style={{ fontWeight: 500 }}>OneDrive 账号直连：</span>
+                    <span>{oneDrive.accountEmail || 'Microsoft 账号'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn compact"
+                    onClick={() => {
+                      setOneDrive(clearOneDriveCredentials());
+                      emitSyncSettingsChanged();
+                      refreshAutoSyncConfig();
+                      notify('已退出 OneDrive 登录');
+                    }}
+                  >
+                    退出登录
+                  </button>
+                </div>
+              )}
+              {hasPausedWebDav && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 12.5, minWidth: 0, flex: '1 1 200px' }}>
+                    <span style={{ fontWeight: 500 }}>WebDAV：</span>
+                    <code style={{ wordBreak: 'break-all' }}>{webdav.endpoint}</code>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn compact"
+                    onClick={() => {
+                      setWebdav(clearWebDavCredentials());
+                      emitSyncSettingsChanged();
+                      refreshAutoSyncConfig();
+                      notify('已清除保存的 WebDAV 凭据');
+                    }}
+                  >
+                    清除凭据
+                  </button>
+                </div>
+              )}
+              {hasPausedLanClient && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 12.5 }}>
+                    <span style={{ fontWeight: 500 }}>局域网配对电脑：</span>
+                    <span>{lanConfig.hostName || '星月笔记 PC'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn compact"
+                    onClick={() => {
+                      setLanConfig(clearLanSyncConfig());
+                      emitSyncSettingsChanged();
+                      refreshAutoSyncConfig();
+                      notify('已解除与电脑的配对');
+                    }}
+                  >
+                    解除配对
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -563,7 +715,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
               <button
                 type="button"
                 className="btn compact"
-                disabled={syncBusy || !activeChannelConfigured || (channel === 'localfolder' && !desktopNative)}
+                disabled={syncBusy || !activeChannelReady || (channel === 'localfolder' && !desktopNative)}
                 onClick={() => {
                   if (channel === 'webdav') void runCurrentChannelSync();
                   else void runIncrementalSync(channel);
@@ -583,14 +735,14 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
                   局域网直连
                 </button>
               )}
-              <button type="button" className={channel === 'onedrive' ? 'is-on' : ''} onClick={() => switchChannel('onedrive')}>
-                OneDrive 账号直连
-              </button>
               {desktopNative && (
                 <button type="button" className={channel === 'localfolder' ? 'is-on' : ''} onClick={() => switchChannel('localfolder')}>
                   OneDrive 本地目录
                 </button>
               )}
+              <button type="button" className={channel === 'onedrive' ? 'is-on' : ''} onClick={() => switchChannel('onedrive')}>
+                OneDrive 账号直连
+              </button>
               <button type="button" className={channel === 'webdav' ? 'is-on' : ''} onClick={() => switchChannel('webdav')}>
                 坚果云 / WebDAV
               </button>
@@ -600,9 +752,9 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
           {!hideLan && channel === 'lan' && (
             <LanSyncPanel
               syncBusy={syncBusy}
-              onConfigChange={(cfg) => setLanConfig(cfg)}
-              onSyncNow={() => {
-                void runIncrementalSync('lan');
+              onConfigChange={(cfg) => {
+                setLanConfig(cfg);
+                emitSyncSettingsChanged();
               }}
             />
           )}
@@ -718,6 +870,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
                 className="btn ghost"
                 onClick={() => {
                   setWebdav(clearWebDavCredentials());
+                  emitSyncSettingsChanged();
+                  refreshAutoSyncConfig();
                   notify('已彻底清除本机及会话保存的 WebDAV 凭据');
                 }}
               >
@@ -732,6 +886,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
               onClick={() => {
                 const saved = saveWebDavConfig(webdav);
                 setWebdav(saved);
+                emitSyncSettingsChanged();
+                refreshAutoSyncConfig();
                 updateSyncCoordinator({ status: '同步配置已保存在本机' });
                 notify('WebDAV 配置已保存');
               }}
@@ -744,6 +900,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
               onClick={() => {
                 const saved = saveWebDavConfig(webdav);
                 setWebdav(saved);
+                emitSyncSettingsChanged();
+                refreshAutoSyncConfig();
                 void runExclusiveSync('webdav', '正在测试 WebDAV 连接…', async () => {
                   const res = await testWebDavConnection(saved);
                   updateSyncCoordinator({ status: res.message });
@@ -754,85 +912,91 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
               测试连接
             </button>
 
-            <button
-              className="btn"
-              disabled={syncBusy || (webdav.syncMode ?? 'incremental') === 'incremental'}
-              title={(webdav.syncMode ?? 'incremental') === 'incremental' ? '请先切换到「单文件覆盖」模式' : undefined}
-              onClick={async () => {
-                const saved = saveWebDavConfig(webdav);
-                setWebdav(saved);
-                await runExclusiveSync('webdav', '正在读取远端单文件信息…', async ({ setPhase }) => {
-                  updateSyncCoordinator({ singleFileConflict: null, pageConflicts: null });
-                  try {
-                    await ensureAllBlocksLoaded();
-                    const assets = await listAssets();
-                    const remote = await pullFromWebDav(saved, assets);
-                    const preview = remote.exists
-                      ? `通道：WebDAV（${saved.endpoint}${saved.remotePath}）\n远端现有：${remote.prepared.snapshot.pages.length} 页、${remote.prepared.snapshot.blocks.length} 个块（指纹 ${remote.hash.slice(0, 8)}）`
-                      : `通道：WebDAV（${saved.endpoint}${saved.remotePath}）\n远端暂无单文件备份`;
-                    const confirmed = await confirmDialog({
-                      title: '确认全量覆盖云端',
-                      message: `${preview}\n\n覆盖后将用当前本地完整备份替换云端单文件。确定继续吗？`,
-                      confirmLabel: '确定覆盖云端',
-                      danger: true,
+            {webdav.syncMode === 'singlefile' && (
+              <>
+                <button
+                  className="btn"
+                  disabled={syncBusy}
+                  onClick={async () => {
+                    const saved = saveWebDavConfig(webdav);
+                    setWebdav(saved);
+                    emitSyncSettingsChanged();
+                    refreshAutoSyncConfig();
+                    await runExclusiveSync('webdav', '正在读取远端单文件信息…', async ({ setPhase }) => {
+                      updateSyncCoordinator({ singleFileConflict: null, pageConflicts: null });
+                      try {
+                        await ensureAllBlocksLoaded();
+                        const assets = await listAssets();
+                        const remote = await pullFromWebDav(saved, assets);
+                        const preview = remote.exists
+                          ? `通道：WebDAV（${saved.endpoint}${saved.remotePath}）\n远端现有：${remote.prepared.snapshot.pages.length} 页、${remote.prepared.snapshot.blocks.length} 个块（指纹 ${remote.hash.slice(0, 8)}）`
+                          : `通道：WebDAV（${saved.endpoint}${saved.remotePath}）\n远端暂无单文件备份`;
+                        const confirmed = await confirmDialog({
+                          title: '确认全量覆盖云端',
+                          message: `${preview}\n\n覆盖后将用当前本地完整备份替换云端单文件。确定继续吗？`,
+                          confirmLabel: '确定覆盖云端',
+                          danger: true,
+                        });
+                        if (!confirmed) return;
+                        setPhase('正在上传单文件备份…');
+                        const st = useStore.getState();
+                        const json = await exportJSON();
+                        const businessHash = await computeBusinessSnapshotHash({
+                          notebooks: st.notebooks,
+                          sections: st.sections,
+                          pages: st.pages,
+                          blocks: st.blocks,
+                        }, assets);
+                        const nextCfg = await pushToWebDav(saved, json, {
+                          expectedEtag: remote.exists ? (remote.etag ?? undefined) : null,
+                          businessHash,
+                        });
+                        setWebdav(nextCfg);
+                        updateSyncCoordinator({ status: '已上传单文件全量快照到云端' });
+                        notify('已上传到 WebDAV');
+                      } catch (error) {
+                        const msg = (error as Error).message;
+                        updateSyncCoordinator({ status: `上传失败：${msg}` });
+                        notify(`上传失败：${msg}`);
+                      }
                     });
-                    if (!confirmed) return;
-                    setPhase('正在上传单文件备份…');
-                    const st = useStore.getState();
-                    const json = await exportJSON();
-                    const businessHash = await computeBusinessSnapshotHash({
-                      notebooks: st.notebooks,
-                      sections: st.sections,
-                      pages: st.pages,
-                      blocks: st.blocks,
-                    }, assets);
-                    const nextCfg = await pushToWebDav(saved, json, {
-                      expectedEtag: remote.exists ? (remote.etag ?? undefined) : null,
-                      businessHash,
+                  }}
+                >
+                  <FluentIcon icon={ArrowUpload24Regular} size={14} /> 全量覆盖云端
+                </button>
+                <button
+                  className="btn"
+                  disabled={syncBusy}
+                  onClick={async () => {
+                    const saved = saveWebDavConfig(webdav);
+                    setWebdav(saved);
+                    emitSyncSettingsChanged();
+                    refreshAutoSyncConfig();
+                    await runExclusiveSync('webdav', '正在拉取远端单文件备份…', async () => {
+                      updateSyncCoordinator({ singleFileConflict: null, pageConflicts: null });
+                      try {
+                        const remote = await pullFromWebDav(saved, await listAssets());
+                        if (!remote.exists) {
+                          updateSyncCoordinator({ status: '云端尚无单文件备份' });
+                          notify('云端尚无单文件备份');
+                        } else if (await confirmDialog({ title: '从云端覆盖本地', message: '确定从云端拉取并替换当前笔记吗？系统会在本地自动先保存替换前归档。', confirmLabel: '确定拉取' })) {
+                          await importJSON(remote.raw, remote.prepared);
+                          const nextCfg = saveWebDavConfig({ ...saved, lastSyncAt: Date.now(), lastSyncHash: remote.hash });
+                          setWebdav(nextCfg);
+                          updateSyncCoordinator({ status: '已从云端恢复' });
+                        }
+                      } catch (error) {
+                        const msg = (error as Error).message;
+                        updateSyncCoordinator({ status: `拉取失败：${msg}` });
+                        notify(`拉取失败：${msg}`);
+                      }
                     });
-                    setWebdav(nextCfg);
-                    updateSyncCoordinator({ status: '已上传单文件全量快照到云端' });
-                    notify('已上传到 WebDAV');
-                  } catch (error) {
-                    const msg = (error as Error).message;
-                    updateSyncCoordinator({ status: `上传失败：${msg}` });
-                    notify(`上传失败：${msg}`);
-                  }
-                });
-              }}
-            >
-              <FluentIcon icon={ArrowUpload24Regular} size={14} /> 全量覆盖云端
-            </button>
-            <button
-              className="btn"
-              disabled={syncBusy || (webdav.syncMode ?? 'incremental') === 'incremental'}
-              title={(webdav.syncMode ?? 'incremental') === 'incremental' ? '请先切换到「单文件覆盖」模式' : undefined}
-              onClick={async () => {
-                const saved = saveWebDavConfig(webdav);
-                setWebdav(saved);
-                await runExclusiveSync('webdav', '正在拉取远端单文件备份…', async () => {
-                  updateSyncCoordinator({ singleFileConflict: null, pageConflicts: null });
-                  try {
-                    const remote = await pullFromWebDav(saved, await listAssets());
-                    if (!remote.exists) {
-                      updateSyncCoordinator({ status: '云端尚无单文件备份' });
-                      notify('云端尚无单文件备份');
-                    } else if (await confirmDialog({ title: '从云端覆盖本地', message: '确定从云端拉取并替换当前笔记吗？系统会在本地自动先保存替换前归档。', confirmLabel: '确定拉取' })) {
-                      await importJSON(remote.raw, remote.prepared);
-                      const nextCfg = saveWebDavConfig({ ...saved, lastSyncAt: Date.now(), lastSyncHash: remote.hash });
-                      setWebdav(nextCfg);
-                      updateSyncCoordinator({ status: '已从云端恢复' });
-                    }
-                  } catch (error) {
-                    const msg = (error as Error).message;
-                    updateSyncCoordinator({ status: `拉取失败：${msg}` });
-                    notify(`拉取失败：${msg}`);
-                  }
-                });
-              }}
-            >
-              <FluentIcon icon={ArrowDownload24Regular} size={14} /> 拉取全量备份
-            </button>
+                  }}
+                >
+                  <FluentIcon icon={ArrowDownload24Regular} size={14} /> 拉取全量备份
+                </button>
+              </>
+            )}
           </div>
         </>
       )}
@@ -840,7 +1004,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
       {channel === 'onedrive' && (
         <>
           <p className="setting-note" style={{ marginBottom: 8 }}>
-            使用你的免费个人或工作 OneDrive 应用专属目录（<code>应用 / XingYueNote</code>）进行增量分片同步（经 HTTPS 传输），不读写网盘其他文件。
+            使用你的免费个人或工作 OneDrive 应用专属目录（<code>应用 / XingYueNote</code>）通过 HTTPS 直连增量同步，不读写网盘其他文件。
+            {desktopNative && '（若电脑已安装 OneDrive 客户端，推荐使用「OneDrive 本地目录」；无客户端或手机端使用此直连通道，两者目录完全互通。）'}
             {oneDrive.accessToken ? ` 当前已连接：${oneDrive.accountEmail || 'Microsoft 账号'}` : ' 当前未登录。'}
           </p>
           <div className="button-row" style={{ marginTop: 4 }}>
@@ -858,6 +1023,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
                 disabled={syncBusy}
                 onClick={() => {
                   setOneDrive(clearOneDriveCredentials());
+                  emitSyncSettingsChanged();
+                  refreshAutoSyncConfig();
                   updateSyncCoordinator({ status: '已彻底清除 OneDrive 登录令牌' });
                 }}
               >
@@ -884,102 +1051,129 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
       {channel === 'localfolder' && (
         <>
           <p className="setting-note" style={{ marginBottom: 8 }}>
-            借助电脑自带的 OneDrive 客户端搬运笔记分片，无需在应用内登录微软账号。绑定 <code>OneDrive\应用\XingYueNote\{oneDrive.remoteFolder || 'vault'}</code> 后，本机 SQLite 数据库仍保存在非网盘本地目录（彻底避免 <code>.db-shm</code> 占用冲突），该目录仅存放分片 JSON 与附件（与本机库同盘时附件自动采用硬链接，不占双份空间），手机端登录「OneDrive 账号直连」即可完全互通。
+            借助电脑自带的 OneDrive 客户端搬运笔记分片，无需在应用内登录微软账号。本机 SQLite 数据库仍保存在非网盘本地目录（彻底避免 <code>.db-shm</code> 占用冲突），该目录仅存放分片 JSON 与附件（同盘附件自动采用硬链接，不占双份空间；删除此目录不影响本机数据），手机端登录「OneDrive 账号直连」即可完全互通。
           </p>
           {!desktopNative && (
             <p className="setting-note" style={{ marginBottom: 8, color: '#c42b1c' }}>
               当前非 PC 桌面客户端环境。手机端或浏览器请切换到「OneDrive 账号直连」以同步同一云端目录。
             </p>
           )}
-          <div className="webdav-grid">
-            <label className="webdav-field" style={{ gridColumn: '1 / -1' }}>
-              <span>OneDrive 本地互通目录</span>
-              <input
-                value={localFolder.rootDir}
-                placeholder="例如：C:\Users\你的用户名\OneDrive\应用\XingYueNote\vault"
-                onChange={(e) => setLocalFolder((c) => ({ ...c, rootDir: e.target.value }))}
-              />
-            </label>
-          </div>
-          <div className="button-row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className={localFolder.rootDir.trim() ? 'btn' : 'btn primary'}
-              disabled={syncBusy || !desktopNative}
-              onClick={async () => {
-                try {
-                  const res = await detectOneDriveSyncDir(oneDrive.remoteFolder || 'vault');
-                  if (!res.suggestedSyncDir) {
-                    notify('未自动检测到本机 OneDrive 目录，请点击「手动选择目录」');
-                    return;
-                  }
-                  await bindOneDriveLocalDir(res.suggestedSyncDir);
-                } catch (err) {
-                  notify(err instanceof Error ? err.message : '定位 OneDrive 目录失败');
-                }
-              }}
-            >
-              一键定位 OneDrive 应用目录
-            </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={syncBusy || !desktopNative}
-              onClick={async () => {
-                try {
-                  const picked = await pickLocalSyncDirectory(localFolder.rootDir);
-                  if (!picked) return;
-                  await bindOneDriveLocalDir(picked);
-                } catch (err) {
-                  notify(err instanceof Error ? err.message : '选择目录失败');
-                }
-              }}
-            >
-              手动选择目录
-            </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={syncBusy || !localFolder.rootDir.trim()}
-              onClick={async () => {
-                try {
-                  await bindOneDriveLocalDir(localFolder.rootDir);
-                } catch (err) {
-                  notify(err instanceof Error ? err.message : '目录校验失败');
-                }
-              }}
-            >
-              校验并应用路径
-            </button>
-            {localFolder.rootDir.trim() && desktopNative && (
-              <button
-                type="button"
-                className="btn"
-                disabled={syncBusy}
-                onClick={() => {
-                  void openLocalSyncDir(localFolder.rootDir).catch((err) => {
-                    notify(err instanceof Error ? err.message : '打开目录失败');
-                  });
-                }}
-              >
-                <FluentIcon icon={Open24Regular} size={14} /> 打开目录
-              </button>
-            )}
-            {localFolder.rootDir.trim() && (
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={syncBusy}
-                onClick={() => {
-                  setLocalFolder(clearLocalFolderSyncConfig());
-                  refreshAutoSyncConfig();
-                  updateSyncCoordinator({ status: '已解除 OneDrive 本地目录绑定（目录中的文件会保留）' });
-                }}
-              >
-                解除绑定
-              </button>
-            )}
-          </div>
+          {localFolder.rootDir.trim() ? (
+            <>
+              <div className="settings-vault-path" style={{ marginBottom: 10 }}>{localFolder.rootDir}</div>
+              <div className="button-row" style={{ flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={syncBusy || !desktopNative}
+                  onClick={async () => {
+                    try {
+                      const picked = await pickLocalSyncDirectory(localFolder.rootDir);
+                      if (!picked) return;
+                      await bindOneDriveLocalDir(picked);
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : '选择目录失败');
+                    }
+                  }}
+                >
+                  更改目录
+                </button>
+                {desktopNative && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={syncBusy}
+                    onClick={() => {
+                      void openLocalSyncDir(localFolder.rootDir).catch((err) => {
+                        notify(err instanceof Error ? err.message : '打开目录失败');
+                      });
+                    }}
+                  >
+                    <FluentIcon icon={Open24Regular} size={14} /> 打开目录
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={syncBusy}
+                  onClick={() => {
+                    setLocalFolder(clearLocalFolderSyncConfig());
+                    emitSyncSettingsChanged();
+                    refreshAutoSyncConfig();
+                    updateSyncCoordinator({ status: '已解除 OneDrive 本地目录绑定（网盘与本机文件均保留）' });
+                  }}
+                >
+                  解除绑定
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="button-row" style={{ flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={syncBusy || !desktopNative}
+                  onClick={async () => {
+                    try {
+                      const res = await detectOneDriveSyncDir(oneDrive.remoteFolder || 'vault');
+                      if (!res.suggestedSyncDir) {
+                        notify('未自动检测到本机 OneDrive 目录，请点击「手动选择目录」');
+                        return;
+                      }
+                      await bindOneDriveLocalDir(res.suggestedSyncDir);
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : '定位 OneDrive 目录失败');
+                    }
+                  }}
+                >
+                  一键定位 OneDrive 目录
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={syncBusy || !desktopNative}
+                  onClick={async () => {
+                    try {
+                      const picked = await pickLocalSyncDirectory(undefined);
+                      if (!picked) return;
+                      await bindOneDriveLocalDir(picked);
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : '选择目录失败');
+                    }
+                  }}
+                >
+                  手动选择目录
+                </button>
+              </div>
+              <details className="setting-note" style={{ marginTop: 10 }}>
+                <summary style={{ cursor: 'pointer', userSelect: 'none' }}>手动输入目录路径</summary>
+                <div className="button-row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                  <input
+                    className="input"
+                    style={{ flex: '1 1 260px', height: 30 }}
+                    value={manualDirDraft}
+                    placeholder="例如：C:\Users\你的用户名\OneDrive\应用\XingYueNote\vault"
+                    onChange={(e) => setManualDirDraft(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={syncBusy || !manualDirDraft.trim() || !desktopNative}
+                    onClick={async () => {
+                      try {
+                        await bindOneDriveLocalDir(manualDirDraft);
+                      } catch (err) {
+                        notify(err instanceof Error ? err.message : '目录校验失败');
+                      }
+                    }}
+                  >
+                    确认绑定
+                  </button>
+                </div>
+              </details>
+            </>
+          )}
         </>
       )}
 
@@ -1013,7 +1207,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
                   onChange={(e) => updateAutoSync({ idleDebounceMs: Number(e.target.value) })}
                 >
                   <option value={5000}>5 秒</option>
-                  <option value={12000}>12 秒（推荐）</option>
+                  <option value={8000}>8 秒（推荐）</option>
+                  <option value={12000}>12 秒</option>
                   <option value={30000}>30 秒</option>
                 </AppSelect>
               </label>

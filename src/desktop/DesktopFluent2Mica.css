@@ -125,6 +125,14 @@
     transition: color 0.15s ease, opacity 0.15s ease, background 0.15s ease;
   }
 
+  .titlebar-sync-btn.is-unready {
+    opacity: 0.52;
+  }
+
+  .titlebar-sync-btn.is-unready:hover {
+    opacity: 0.85;
+  }
+
   .titlebar-sync-btn.is-synced {
     opacity: 0.86;
   }

@@ -1,0 +1,374 @@
+/* ==========================================================================
+   Table Styles — Preset skins (light/dark adaptive) + Gallery UI
+   Note: Never use !important on cell backgrounds so inline manual cell fills
+   always take precedence over preset styles.
+   ========================================================================== */
+
+:is(.prose table.inline-table, .rich-table) {
+  --ts-header-bg: #f3f4f6;
+  --ts-header-text: #1f2937;
+  --ts-stripe-bg: #f8fafc;
+  --ts-first-col-bg: #f3f4f6;
+  --ts-border: #d0d0d0;
+  --ts-accent-border: #9ca3af;
+}
+
+:root[data-theme='dark'] :is(.prose table.inline-table, .rich-table) {
+  --ts-header-bg: #2b3038;
+  --ts-header-text: #f3f4f6;
+  --ts-stripe-bg: rgba(255, 255, 255, 0.04);
+  --ts-first-col-bg: rgba(255, 255, 255, 0.05);
+  --ts-border: #404754;
+  --ts-accent-border: #64748b;
+}
+
+/* Preset palettes — light */
+:is(.prose table.inline-table, .rich-table)[data-table-style='blue'] {
+  --ts-header-bg: #dbeafe;
+  --ts-header-text: #1e3a8a;
+  --ts-stripe-bg: #f0f7ff;
+  --ts-first-col-bg: #eff6ff;
+  --ts-border: #bfdbfe;
+  --ts-accent-border: #60a5fa;
+}
+
+:is(.prose table.inline-table, .rich-table)[data-table-style='green'] {
+  --ts-header-bg: #dcfce7;
+  --ts-header-text: #14532d;
+  --ts-stripe-bg: #f2fdf6;
+  --ts-first-col-bg: #ecfdf5;
+  --ts-border: #bbf7d0;
+  --ts-accent-border: #4ade80;
+}
+
+:is(.prose table.inline-table, .rich-table)[data-table-style='purple'] {
+  --ts-header-bg: #ede9fe;
+  --ts-header-text: #4c1d95;
+  --ts-stripe-bg: #f7f5ff;
+  --ts-first-col-bg: #f5f3ff;
+  --ts-border: #ddd6fe;
+  --ts-accent-border: #a78bfa;
+}
+
+:is(.prose table.inline-table, .rich-table)[data-table-style='amber'] {
+  --ts-header-bg: #fef3c7;
+  --ts-header-text: #78350f;
+  --ts-stripe-bg: #fffbeb;
+  --ts-first-col-bg: #fff7ed;
+  --ts-border: #fde68a;
+  --ts-accent-border: #f59e0b;
+}
+
+:is(.prose table.inline-table, .rich-table)[data-table-style='slate'] {
+  --ts-header-bg: #334155;
+  --ts-header-text: #ffffff;
+  --ts-stripe-bg: #f8fafc;
+  --ts-first-col-bg: #f1f5f9;
+  --ts-border: #cbd5e1;
+  --ts-accent-border: #334155;
+}
+
+:is(.prose table.inline-table, .rich-table)[data-table-style='minimal'] {
+  --ts-header-bg: #f8fafc;
+  --ts-header-text: #0f172a;
+  --ts-stripe-bg: #f9fafb;
+  --ts-first-col-bg: #f8fafc;
+  --ts-border: #e2e8f0;
+  --ts-accent-border: #94a3b8;
+}
+
+:is(.prose table.inline-table, .rich-table)[data-table-style='three-line'] {
+  --ts-header-bg: transparent;
+  --ts-header-text: #111827;
+  --ts-stripe-bg: #f9fafb;
+  --ts-first-col-bg: transparent;
+  --ts-border: #1f2937;
+  --ts-accent-border: #1f2937;
+}
+
+/* Preset palettes — dark */
+:root[data-theme='dark'] :is(.prose table.inline-table, .rich-table)[data-table-style='blue'] {
+  --ts-header-bg: #1e3a5f;
+  --ts-header-text: #dbeafe;
+  --ts-stripe-bg: rgba(59, 130, 246, 0.11);
+  --ts-first-col-bg: rgba(59, 130, 246, 0.15);
+  --ts-border: #2d4a6e;
+  --ts-accent-border: #3b82f6;
+}
+
+:root[data-theme='dark'] :is(.prose table.inline-table, .rich-table)[data-table-style='green'] {
+  --ts-header-bg: #163d2d;
+  --ts-header-text: #dcfce7;
+  --ts-stripe-bg: rgba(34, 197, 94, 0.10);
+  --ts-first-col-bg: rgba(34, 197, 94, 0.14);
+  --ts-border: #24523d;
+  --ts-accent-border: #22c55e;
+}
+
+:root[data-theme='dark'] :is(.prose table.inline-table, .rich-table)[data-table-style='purple'] {
+  --ts-header-bg: #312352;
+  --ts-header-text: #ede9fe;
+  --ts-stripe-bg: rgba(139, 92, 246, 0.12);
+  --ts-first-col-bg: rgba(139, 92, 246, 0.16);
+  --ts-border: #493773;
+  --ts-accent-border: #8b5cf6;
+}
+
+:root[data-theme='dark'] :is(.prose table.inline-table, .rich-table)[data-table-style='amber'] {
+  --ts-header-bg: #4a3518;
+  --ts-header-text: #fef3c7;
+  --ts-stripe-bg: rgba(245, 158, 11, 0.11);
+  --ts-first-col-bg: rgba(245, 158, 11, 0.15);
+  --ts-border: #694c24;
+  --ts-accent-border: #f59e0b;
+}
+
+:root[data-theme='dark'] :is(.prose table.inline-table, .rich-table)[data-table-style='slate'] {
+  --ts-header-bg: #3b4656;
+  --ts-header-text: #f8fafc;
+  --ts-stripe-bg: rgba(148, 163, 184, 0.10);
+  --ts-first-col-bg: rgba(148, 163, 184, 0.15);
+  --ts-border: #4b5563;
+  --ts-accent-border: #94a3b8;
+}
+
+:root[data-theme='dark'] :is(.prose table.inline-table, .rich-table)[data-table-style='minimal'] {
+  --ts-header-bg: #232933;
+  --ts-header-text: #f1f5f9;
+  --ts-stripe-bg: rgba(255, 255, 255, 0.035);
+  --ts-first-col-bg: rgba(255, 255, 255, 0.04);
+  --ts-border: #374151;
+  --ts-accent-border: #64748b;
+}
+
+:root[data-theme='dark'] :is(.prose table.inline-table, .rich-table)[data-table-style='three-line'] {
+  --ts-header-bg: transparent;
+  --ts-header-text: #f3f4f6;
+  --ts-stripe-bg: rgba(255, 255, 255, 0.04);
+  --ts-first-col-bg: transparent;
+  --ts-border: #cbd5e1;
+  --ts-accent-border: #cbd5e1;
+}
+
+/* Layer 1: First column emphasis (placed before header so header wins top-left cell) */
+:is(.prose table.inline-table, .rich-table)[data-first-col='true'] > tbody > tr > :is(td, th):first-child {
+  background-color: var(--ts-first-col-bg);
+  font-weight: 600;
+}
+
+/* Layer 2: Banded / striped rows */
+:is(.prose table.inline-table, .rich-table)[data-banded-rows='true']:not(.has-header) > tbody > tr:nth-child(even) > :is(td, th) {
+  background-color: var(--ts-stripe-bg);
+}
+
+:is(.prose table.inline-table, .rich-table)[data-banded-rows='true'].has-header > tbody > tr:nth-child(odd):not(:first-child) > :is(td, th) {
+  background-color: var(--ts-stripe-bg);
+}
+
+/* Layer 3: Header row styling */
+:is(.prose table.inline-table, .rich-table).has-header > tbody > tr:first-child > :is(td, th),
+.rich-table > tbody > tr.is-header > :is(td, th) {
+  background-color: var(--ts-header-bg);
+  color: var(--ts-header-text);
+  font-weight: 600;
+}
+
+/* Keep selection overlay visible on dark headers like slate */
+:is(.prose table.inline-table, .rich-table)[data-table-style='slate'].has-header > tbody > tr:first-child > :is(td, th)[data-table-picked='true'],
+.rich-table[data-table-style='slate'] > tbody > tr.is-header > :is(td, th)[data-picked='true'] {
+  box-shadow: inset 0 0 0 9999px rgba(255, 255, 255, 0.2);
+}
+
+/* Border skins */
+.prose table.inline-table:is([data-table-style='blue'], [data-table-style='green'], [data-table-style='purple'], [data-table-style='amber'], [data-table-style='slate']) > tbody > tr > :is(td, th) {
+  border-color: var(--inline-border-color, var(--ts-border));
+}
+
+.rich-table:is([data-table-style='blue'], [data-table-style='green'], [data-table-style='purple'], [data-table-style='amber'], [data-table-style='slate']) > tbody > tr > :is(td, th) {
+  border-color: var(--tbl-border-c, var(--ts-border));
+}
+
+:is(.prose table.inline-table, .rich-table):is([data-table-style='blue'], [data-table-style='green'], [data-table-style='purple'], [data-table-style='amber'], [data-table-style='slate']).has-header > tbody > tr:first-child > :is(td, th) {
+  border-bottom-color: var(--ts-accent-border);
+}
+
+/* Minimal horizontal-only borders */
+:is(.prose table.inline-table, .rich-table)[data-table-style='minimal'] > tbody > tr > :is(td, th) {
+  border-left: 0;
+  border-right: 0;
+  border-top-color: var(--ts-border);
+  border-bottom-color: var(--ts-border);
+}
+
+:is(.prose table.inline-table, .rich-table)[data-table-style='minimal'].has-header > tbody > tr:first-child > :is(td, th) {
+  border-bottom: 2px solid var(--ts-accent-border);
+}
+
+/* Academic three-line table */
+:is(.prose table.inline-table, .rich-table)[data-table-style='three-line'] > tbody > tr > :is(td, th) {
+  border: 0;
+}
+
+:is(.prose table.inline-table, .rich-table)[data-table-style='three-line'] > tbody > tr:first-child > :is(td, th) {
+  border-top: 2px solid var(--ts-border);
+}
+
+:is(.prose table.inline-table, .rich-table)[data-table-style='three-line'].has-header > tbody > tr:first-child > :is(td, th) {
+  border-bottom: 1px solid var(--ts-border);
+}
+
+:is(.prose table.inline-table, .rich-table)[data-table-style='three-line'] > tbody > tr:last-child > :is(td, th) {
+  border-bottom: 2px solid var(--ts-border);
+}
+
+@media print {
+  :is(.prose table.inline-table, .rich-table):is([data-table-style], [data-banded-rows='true'], [data-first-col='true'], .has-header) {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* ==========================================================================
+   Table Style Gallery Popover UI
+   ========================================================================== */
+
+.table-style-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px;
+}
+
+.table-style-gallery.is-compact {
+  gap: 6px;
+  padding: 4px;
+}
+
+.table-style-gallery-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 0 2px;
+}
+
+.table-style-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.table-style-card {
+  appearance: none;
+  border: 1px solid var(--stroke);
+  background: var(--bg-elevated);
+  border-radius: 7px;
+  padding: 5px 4px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--text);
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.table-style-card:hover {
+  background: var(--hover);
+  border-color: var(--stroke-strong);
+}
+
+.table-style-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
+}
+
+.table-style-thumb {
+  width: 100%;
+  height: 28px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.table-style-thumb-cell {
+  border: 0.5px solid var(--thumb-border);
+}
+
+.table-style-thumb.is-horizontal .table-style-thumb-cell {
+  border-left: 0;
+  border-right: 0;
+}
+
+.table-style-thumb.is-horizontal .table-style-thumb-cell.is-header-row {
+  border-bottom: 1.5px solid var(--thumb-accent);
+}
+
+.table-style-thumb.is-three-line .table-style-thumb-cell {
+  border: 0;
+}
+
+.table-style-thumb.is-three-line .table-style-thumb-cell.is-header-row {
+  border-top: 2px solid var(--thumb-border);
+  border-bottom: 1px solid var(--thumb-border);
+}
+
+.table-style-thumb.is-three-line .table-style-thumb-cell.is-last-row {
+  border-bottom: 2px solid var(--thumb-border);
+}
+
+.table-style-card-name {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.table-style-card.is-selected .table-style-card-name {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.table-style-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* Mobile horizontal strip style chips */
+.mobile-table-style-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.mobile-table-style-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  flex: none;
+  border: 1px solid var(--stroke-strong);
+  box-sizing: border-box;
+}
+
+.mobile-table-style-dot.is-three-line {
+  background: transparent;
+  border-left: 0;
+  border-right: 0;
+  border-top-width: 2px;
+  border-bottom-width: 2px;
+  border-radius: 0;
+}
+
+.mobile-table-style-dot.is-horizontal {
+  border-left: 0;
+  border-right: 0;
+  border-radius: 0;
+}

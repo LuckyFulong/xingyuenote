@@ -25,7 +25,8 @@ import { syncIncrementalWithLocalFolder } from '../../localFolderSync';
 import { getMynoteNativePlugin, isCapacitorRuntime, isTauriRuntime, listenTauriEvent } from '../../platform';
 import { useStore } from '../../store';
 import { encodeQrMatrix, qrMatrixToSvgPath } from '../../qrCode';
-import { loadAutoSyncConfig } from '../../autoSyncScheduler';
+import { loadAutoSyncConfig, refreshAutoSyncConfig } from '../../autoSyncScheduler';
+import { emitSyncSettingsChanged } from '../../syncChannels';
 
 type BarcodeDetectorLike = {
   detect(source: HTMLVideoElement | ImageBitmap): Promise<Array<{ rawValue?: string }>>;
@@ -409,7 +410,7 @@ export interface LanSyncPanelProps {
   onConfigChange?: (config: LanSyncConfig) => void;
 }
 
-export function LanSyncPanel({ syncBusy = false, onSyncNow, onConfigChange }: LanSyncPanelProps) {
+export function LanSyncPanel({ syncBusy = false, onConfigChange }: LanSyncPanelProps) {
   const desktopHost = isTauriRuntime();
   const notify = useStore((s) => s.notify);
 
@@ -463,6 +464,8 @@ export function LanSyncPanel({ syncBusy = false, onSyncNow, onConfigChange }: La
       }
       const next = await setLanServerEnabled(nextEnabled);
       setServer(next);
+      emitSyncSettingsChanged();
+      refreshAutoSyncConfig();
       if (nextEnabled) {
         notify(
           next.running
@@ -521,6 +524,8 @@ export function LanSyncPanel({ syncBusy = false, onSyncNow, onConfigChange }: La
     try {
       const next = await removeLanPairedDevice(deviceId);
       setServer(next);
+      emitSyncSettingsChanged();
+      refreshAutoSyncConfig();
       notify(`已移除设备：${deviceName}`);
     } catch (err) {
       notify(err instanceof Error ? err.message : '移除设备失败');
@@ -531,6 +536,8 @@ export function LanSyncPanel({ syncBusy = false, onSyncNow, onConfigChange }: La
     try {
       const next = await clearLanPairedDevices();
       setServer(next);
+      emitSyncSettingsChanged();
+      refreshAutoSyncConfig();
       notify('已清除所有已配对设备');
     } catch (err) {
       notify(err instanceof Error ? err.message : '清除失败');
@@ -552,24 +559,14 @@ export function LanSyncPanel({ syncBusy = false, onSyncNow, onConfigChange }: La
     }
   };
 
-  const handleRefreshStage = async () => {
-    setHostBusy(true);
-    try {
-      const res = await syncDesktopNotesWithLanStage();
-      notify(res.message);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : '刷新暂存区失败');
-    } finally {
-      setHostBusy(false);
-    }
-  };
-
   const completePair = async (targetUrl: string, code: string, syncKey?: string) => {
     setPairing(true);
     try {
       const updated = await pairWithLanHost({ hostUrl: targetUrl, pairingCode: code, syncKey });
       setClientCfg(updated);
       onConfigChange?.(updated);
+      emitSyncSettingsChanged();
+      refreshAutoSyncConfig();
       setPairCode('');
       notify(
         updated.syncKey
@@ -614,6 +611,8 @@ export function LanSyncPanel({ syncBusy = false, onSyncNow, onConfigChange }: La
     const cleared = clearLanSyncConfig();
     setClientCfg(cleared);
     onConfigChange?.(cleared);
+    emitSyncSettingsChanged();
+    refreshAutoSyncConfig();
     notify('已解除与电脑的配对');
   };
 
@@ -649,11 +648,6 @@ export function LanSyncPanel({ syncBusy = false, onSyncNow, onConfigChange }: La
               onClick={() => void handleTogglePairingOpen(!pairingOpen)}
             >
               {pairingOpen ? '关闭配对通道' : '添加新设备（扫码）'}
-            </button>
-          )}
-          {running && (
-            <button type="button" className="btn" disabled={hostBusy} onClick={() => void handleRefreshStage()}>
-              刷新笔记
             </button>
           )}
           {running && !server?.keepAlive && typeof remaining === 'number' && (
@@ -865,23 +859,18 @@ export function LanSyncPanel({ syncBusy = false, onSyncNow, onConfigChange }: La
             确保电脑和手机连在同一个 Wi-Fi 下，且电脑已打开“局域网直连”。编辑停笔约 {Math.round(loadAutoSyncConfig().idleDebounceMs / 1000)} 秒自动同步，也可以随时点击下方按钮立即同步。
           </p>
           <div className="button-row lan-sync-actions" style={{ margin: 0, gap: 6 }}>
-            {onSyncNow && (
-              <button type="button" className="btn primary lan-sync-primary" disabled={syncBusy} onClick={onSyncNow}>
-                {syncBusy ? '同步中…' : '立即同步'}
-              </button>
-            )}
             <button type="button" className="btn" disabled={syncBusy || pairing} onClick={() => { void handleStartScan(); }}>
               重新扫码
             </button>
             <button type="button" className="btn" disabled={syncBusy} onClick={handleUnpair}>
-              解除
+              解除配对
             </button>
           </div>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <p className="setting-note" style={{ margin: 0 }}>
-            在电脑上打开 <b>设置 → 笔记同步 → 仅本机使用</b>，先开启局域网直连，再点<b>“添加新设备（扫码）”</b>后用手机扫屏幕二维码即可。
+            在电脑上打开 <b>设置 → 多端同步 → 开启多端同步 → 局域网直连</b>，先点击<b>“开启局域网直连”</b>，再点<b>“添加新设备（扫码）”</b>后用手机扫屏幕二维码即可。
           </p>
           <button
             type="button"

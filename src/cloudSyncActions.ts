@@ -32,7 +32,6 @@ import {
   getLanSyncStageDir,
   notifyLanSyncStageUpdated,
   saveLanSyncConfig,
-  setLanServerEnabled,
   syncIncrementalWithLan,
   type LanSyncConfig,
 } from './lanSync';
@@ -300,20 +299,13 @@ async function runIncrementalCloudSync(
             if (isTauriRuntime()) {
               let serverStatus = await getLanServerStatus();
               if (!serverStatus.running) {
-                if (background) {
-                  result = {
-                    status: 'cancelled',
-                    channel,
-                    mode: 'incremental',
-                    message: '局域网直连服务未开启',
-                  };
-                  return;
-                }
-                setPhase('正在启动局域网直连服务…');
-                serverStatus = await setLanServerEnabled(true);
-                if (!serverStatus.running) {
-                  throw new Error(serverStatus.lastError || '无法启动局域网直连服务');
-                }
+                result = {
+                  status: background ? 'cancelled' : 'unconfigured',
+                  channel,
+                  mode: 'incremental',
+                  message: '局域网直连服务未开启，请先在同步设置中手动开启',
+                };
+                return;
               }
               setPhase('正在同步到局域网中转区…');
               const stageDir = await getLanSyncStageDir();

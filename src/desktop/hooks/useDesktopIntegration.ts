@@ -12,6 +12,8 @@ import { ingestWebClipAsync } from '../../features/clipper/ingest';
 import { markdownToHtml } from '../../markdownImport';
 import { isTauriRuntime, listenTauriEvent, tauriInvoke } from '../../platform';
 import { isPageLocked, isSectionLocked } from '../../security';
+import { runActiveCloudSync } from '../../cloudSyncActions';
+import { readActiveSyncChannel, readSyncEnabled } from '../../syncChannels';
 import { useStore } from '../../store';
 import { nextOrder, uid } from '../../utils';
 import type { Block, Page } from '../../types';
@@ -604,12 +606,16 @@ export function useDesktopIntegration(): void {
         void drainPendingMcpRequests();
       });
       unlistenLanUpdated = await listenTauriEvent('mynote-lan-sync-updated', () => {
-        if (disposed) return;
-        void import('../../features/settings/LanSyncPanel')
-          .then(({ syncDesktopNotesWithLanStage }) => syncDesktopNotesWithLanStage())
+        if (disposed || !readSyncEnabled() || readActiveSyncChannel() !== 'lan') return;
+        void runActiveCloudSync({ channel: 'lan', mode: 'incremental', background: true })
           .then((res) => {
-            if (res.ok) useStore.getState().notify('已自动接收来自手机的局域网同步');
-            else useStore.getState().notify(res.message);
+            if (res.status === 'success' && (res.syncStatus === 'pulled' || res.syncStatus === 'synced')) {
+              useStore.getState().notify('已自动接收来自手机的局域网同步');
+            } else if (res.status === 'conflict') {
+              useStore.getState().notify('局域网同步检测到冲突，请到设置 → 多端同步处理');
+            } else if (res.status === 'error') {
+              useStore.getState().notify(res.message);
+            }
           })
           .catch((err) => {
             const msg = err instanceof Error ? err.message : String(err);

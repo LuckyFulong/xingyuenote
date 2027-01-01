@@ -6,6 +6,7 @@ import { extractInlineAssetIds } from './blocks';
 import { makeEquationsStatic } from './equation';
 import { arrowHeadPoints, smoothStrokeSvgPath, strokesBoundingBox } from './inkGeometry';
 import { getUiPreferences } from './features/settings/uiPreferences';
+import { buildExportTableStyleCss } from './tableStyles';
 import type { InkStroke } from './types';
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -560,7 +561,13 @@ async function renderBlockHtml(block: Block): Promise<string> {
           }));
         return `<tr>${cells}</tr>`;
       }))).join('');
-    return `<table class="export-table"><tbody>${rows}</tbody></table>`;
+    const styleClasses = `export-table${table.header ? ' has-header' : ''}`;
+    const styleAttrs = [
+      table.stylePreset && table.stylePreset !== 'default' ? ` data-table-style="${escapeHtml(table.stylePreset)}"` : '',
+      table.bandedRows ? ' data-banded-rows="true"' : '',
+      table.firstCol ? ' data-first-col="true"' : '',
+    ].join('');
+    return `<table class="${styleClasses}"${styleAttrs}><tbody>${rows}</tbody></table>`;
   }
 
   return inlineImagesToDataUrls(sanitizeHtml(block.html || ''));
@@ -664,6 +671,7 @@ export async function buildNotebookHtml(
   table.inline-table td, table.inline-table th { border: 1px solid #ccc; padding: 6px 9px;
           vertical-align: top; text-align: left; }
   table.inline-table.has-header tr:first-child :is(td, th) { font-weight: 600; }
+  ${buildExportTableStyleCss()}
   :is(p, div, h1, h2, h3, h4, h5, h6, blockquote):has(> .todo) {
           padding-left: 22px; text-indent: -22px; }
   .semantic-tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; margin-right: 6px;

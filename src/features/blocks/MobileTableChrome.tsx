@@ -11,12 +11,20 @@ import {
 import { FluentIcon } from '../../shared/ui/FluentIcon';
 import { tableGrid, tableRows } from '../../tableSelection';
 import { TABLE_BORDER_COLORS, TABLE_BORDER_SIZES, type TableData } from '../../types';
+import {
+  DEFAULT_TABLE_STYLE_STATE,
+  TABLE_STYLE_PRESETS,
+  type TableStylePresetId,
+  type TableStyleState,
+} from '../../tableStyles';
+import { useStore } from '../../store';
 import { CellFillPalette } from './CellFillPalette';
 import './MobileTableBlock.css';
 
 export type MobileTableGrip = { axis: 'row' | 'column'; index: number } | { axis: 'table' };
-export type MobileTableAction = 'before' | 'after' | 'remove' | 'merge' | 'split' | 'header' | 'copy' | 'delete'
+export type MobileTableAction = 'before' | 'after' | 'remove' | 'merge' | 'split' | 'header' | 'bandedRows' | 'firstCol' | 'copy' | 'delete'
   | 'sortAsc' | 'sortDesc'
+  | `tableStyle:${TableStylePresetId}`
   | `fill:${string}` | `align${'Left' | 'Center' | 'Right' | 'Top' | 'Middle' | 'Bottom'}`
   | `border${number}` | `borderColor:${string}` | 'borderDashed';
 
@@ -83,7 +91,7 @@ function measureTable(table: HTMLTableElement, frame: HTMLElement, scroll: HTMLE
   };
 }
 
-export function MobileTableChrome({ frameRef, table, grip, onGrip, onAction, fill, border, header, canMerge, canSplit, canDelete, revision }: {
+export function MobileTableChrome({ frameRef, table, grip, onGrip, onAction, fill, border, header, styleState, canMerge, canSplit, canDelete, revision }: {
   frameRef: RefObject<HTMLElement | null>;
   table: HTMLTableElement;
   grip: MobileTableGrip | null;
@@ -92,13 +100,16 @@ export function MobileTableChrome({ frameRef, table, grip, onGrip, onAction, fil
   fill?: string;
   border?: TableData['border'];
   header?: boolean;
+  styleState?: TableStyleState;
   canMerge?: boolean;
   canSplit?: boolean;
   canDelete?: boolean;
   revision?: unknown;
 }) {
+  const isDark = useStore((s) => s.resolvedTheme === 'dark');
   const [layout, setLayout] = useState<ReturnType<typeof measureTable> | null>(null);
-  const [panel, setPanel] = useState<'more' | 'fill' | 'align' | 'border' | null>(null);
+  const [panel, setPanel] = useState<'more' | 'style' | 'fill' | 'align' | 'border' | null>(null);
+  const effectiveStyle: TableStyleState = styleState ?? { ...DEFAULT_TABLE_STYLE_STATE, header: Boolean(header) };
   const gripKey = grip ? `${grip.axis}:${grip.axis === 'table' ? '' : grip.index}` : '';
 
   useLayoutEffect(() => { setPanel(null); }, [gripKey, table]);
@@ -159,8 +170,8 @@ export function MobileTableChrome({ frameRef, table, grip, onGrip, onAction, fil
       : Math.max(topLimit + 3, Math.min((row?.start ?? gridTop) - 47, bottomLimit - 47));
   const choose = (next: MobileTableGrip, selected: boolean) => onGrip(selected ? null : next);
   const close = () => onGrip(null);
-  const back = () => setPanel(panel === 'more' ? null : 'more');
-  const run = (action: MobileTableAction) => { setPanel(null); onAction(action); };
+  const back = () => setPanel(panel === 'more' || panel === 'style' ? null : 'more');
+  const run = (action: MobileTableAction, keepPanel = false) => { if (!keepPanel) setPanel(null); onAction(action); };
   const button = (label: string, action: MobileTableAction, disabled?: boolean) => (
     <button className="mobile-table-tool" type="button" disabled={disabled} onClick={() => run(action)}>{label}</button>
   );
@@ -206,7 +217,8 @@ export function MobileTableChrome({ frameRef, table, grip, onGrip, onAction, fil
           {!panel && <>
             <span className="mobile-table-label" aria-hidden="true">{title}</span>
             {grip.axis === 'table' ? <>
-              <button className="mobile-table-tool" type="button" aria-pressed={header} onClick={() => run('header')}>表头</button>
+              <button className="mobile-table-tool" type="button" onClick={() => setPanel('style')}>样式</button>
+              <button className="mobile-table-tool" type="button" aria-pressed={effectiveStyle.header} onClick={() => run('header')}>表头</button>
               {button('复制', 'copy')}
               {canDelete && <button className="mobile-table-tool mobile-table-danger" type="button" aria-label="删除表格" onClick={() => run('delete')}><FluentIcon icon={Delete24Regular} size={15} /></button>}
             </> : <>
@@ -227,6 +239,34 @@ export function MobileTableChrome({ frameRef, table, grip, onGrip, onAction, fil
               <button className="mobile-table-tool" type="button" onClick={() => setPanel('fill')}>底色</button>
               <button className="mobile-table-tool" type="button" onClick={() => setPanel('align')}>对齐</button>
             </>)}
+          {panel === 'style' && <>
+            <button className="mobile-table-tool" type="button" aria-pressed={effectiveStyle.header} onClick={() => run('header', true)}>表头</button>
+            <button className="mobile-table-tool" type="button" aria-pressed={effectiveStyle.bandedRows} onClick={() => run('bandedRows', true)}>斑马纹</button>
+            <button className="mobile-table-tool" type="button" aria-pressed={effectiveStyle.firstCol} onClick={() => run('firstCol', true)}>首列</button>
+            {TABLE_STYLE_PRESETS.map((preset) => {
+              const palette = isDark ? preset.dark : preset.light;
+              const selected = effectiveStyle.preset === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="mobile-table-tool mobile-table-style-chip"
+                  aria-pressed={selected}
+                  onClick={() => run(`tableStyle:${preset.id}`, true)}
+                >
+                  <span
+                    className={`mobile-table-style-dot is-${preset.borderKind}`}
+                    aria-hidden="true"
+                    style={{
+                      backgroundColor: preset.borderKind === 'three-line' ? 'transparent' : palette.headerBg,
+                      borderColor: palette.accentBorder,
+                    }}
+                  />
+                  {preset.name}
+                </button>
+              );
+            })}
+          </>}
           {panel === 'fill' && <CellFillPalette color={fill} onPick={(color) => run(`fill:${color}`)} onCustomColor={(color) => run(`fill:${color}`)} />}
           {panel === 'align' && <>
             {button('左齐', 'alignLeft')}{button('居中', 'alignCenter')}{button('右齐', 'alignRight')}

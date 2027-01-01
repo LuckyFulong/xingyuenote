@@ -163,6 +163,10 @@
   position: relative;
 }
 
+.mobile-sync-btn.is-unready {
+  opacity: 0.52;
+}
+
 .mobile-app-shell .mobile-home-actions .mobile-sync-btn.is-syncing,
 .mobile-sync-btn.is-syncing {
   color: inherit;

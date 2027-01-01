@@ -9,6 +9,8 @@ import {
 } from '@fluentui/react-icons';
 import { Popover } from '../../shared/ui/Popover';
 import { CellFillPalette } from './CellFillPalette';
+import { TableStyleGallery } from './TableStyleGallery';
+import type { TableStylePresetId, TableStyleState } from '../../tableStyles';
 import {
   CellAlignBottomIcon,
   CellAlignMiddleIcon,
@@ -71,7 +73,11 @@ export interface TableBlockToolbarProps {
   clearCellFormat: () => void;
   setCellAlign: (patch: Partial<CellAlign>) => void;
   setBorder: (size: number, color: string, dashed?: boolean) => void;
+  styleState: TableStyleState;
+  onSelectStylePreset: (preset: TableStylePresetId) => void;
   toggleHeader: () => void;
+  toggleBandedRows: () => void;
+  toggleFirstCol: () => void;
   onDeleteTable?: () => void;
 }
 
@@ -112,7 +118,11 @@ export function TableBlockToolbar({
   clearCellFormat,
   setCellAlign,
   setBorder,
+  styleState,
+  onSelectStylePreset,
   toggleHeader,
+  toggleBandedRows,
+  toggleFirstCol,
   onDeleteTable,
 }: TableBlockToolbarProps) {
   const moreAnchor = useRef<HTMLButtonElement>(null);
@@ -332,7 +342,7 @@ export function TableBlockToolbar({
           <ToolbarIcon icon={MoreHorizontal24Regular} />
         </button>
         {moreOpen && (
-          <Popover anchorRef={moreAnchor} onClose={() => setMoreOpen(false)} align="end" width={246} ariaLabel="更多表格操作">
+          <Popover anchorRef={moreAnchor} onClose={() => setMoreOpen(false)} align="end" width={264} ariaLabel="更多表格操作">
             <div className="table-more-menu" role="menu">
               <div className="table-more-matrix" role="group" aria-label="快捷增删行列">
                 <button
@@ -408,17 +418,16 @@ export function TableBlockToolbar({
 
               <div className="table-more-sep" />
 
-              <button
-                type="button"
-                className="table-more-static-row is-clickable"
-                role="menuitemcheckbox"
-                aria-checked={Boolean(table.header)}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={toggleHeader}
-              >
-                <span>首行作为表头</span>
-                <span className={`table-more-switch ${table.header ? 'is-on' : ''}`} aria-hidden="true" />
-              </button>
+              <TableStyleGallery
+                compact
+                state={styleState}
+                onSelectPreset={onSelectStylePreset}
+                onToggleHeader={toggleHeader}
+                onToggleBandedRows={toggleBandedRows}
+                onToggleFirstCol={toggleFirstCol}
+              />
+
+              <div className="table-more-sep" />
 
               <div className="table-more-static-row">
                 <span>按当前列排序</span>

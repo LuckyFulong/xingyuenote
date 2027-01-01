@@ -17,6 +17,7 @@ import { MobileTableChrome, type MobileTableAction, type MobileTableGrip } from 
 import { transformCellHtml } from '../../tableCellFormatting';
 import { caretAtCellBoundary, type TableArrowDirection } from '../../tableNavigation';
 import { sortTableDataByColumn, type SortDirection } from '../../tableSort';
+import { applyTableStylePreset, isValidTableStylePreset, readTableDataStyle, type TableStylePresetId } from '../../tableStyles';
 import {
   followCellLink,
   keepMobileCellVisible,
@@ -513,6 +514,18 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
   };
 
   const toggleHeader = () => commit({ ...table, header: !table.header });
+  const toggleBandedRows = () => commit({ ...table, bandedRows: !table.bandedRows });
+  const toggleFirstCol = () => commit({ ...table, firstCol: !table.firstCol });
+  const applyStylePreset = (preset: TableStylePresetId) => {
+    const next = applyTableStylePreset(readTableDataStyle(table), preset);
+    commit({
+      ...table,
+      stylePreset: next.preset === 'default' ? undefined : next.preset,
+      header: next.header,
+      bandedRows: next.bandedRows || undefined,
+      firstCol: next.firstCol || undefined,
+    });
+  };
 
   /** Merge every picked cell into the top-left one, combining content and clearing covered cells. */
   const mergeRegion = (regionToMerge = region) => {
@@ -805,6 +818,13 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
         }
       } else if (action === 'header') {
         toggleHeader();
+      } else if (action === 'bandedRows') {
+        toggleBandedRows();
+      } else if (action === 'firstCol') {
+        toggleFirstCol();
+      } else if (action.startsWith('tableStyle:')) {
+        const rawPreset = action.slice('tableStyle:'.length);
+        if (isValidTableStylePreset(rawPreset)) applyStylePreset(rawPreset);
       } else if (action === 'merge' && canMergeMobile && mobileAxisRegion) {
         mergeRegion(mobileAxisRegion);
       } else if (action === 'split' && mobileSpans.length) {
@@ -1101,8 +1121,17 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
       case 'header':
         toggleHeader();
         break;
+      case 'bandedRows':
+        toggleBandedRows();
+        break;
+      case 'firstCol':
+        toggleFirstCol();
+        break;
       default:
-        if (action.startsWith('fill:')) {
+        if (action.startsWith('tableStyle:')) {
+          const rawPreset = action.slice('tableStyle:'.length);
+          if (isValidTableStylePreset(rawPreset)) applyStylePreset(rawPreset);
+        } else if (action.startsWith('fill:')) {
           paintCell(action.slice(5));
         } else if (
           ['bold', 'italic', 'underline', 'strikeThrough', 'superscript', 'subscript', 'clearFormat'].includes(action)
@@ -1168,7 +1197,10 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
     window.dispatchEvent(new CustomEvent('mynote:table-block-active', {
       detail: { blockId: block.id, selectedCount: count },
     }));
-  }, [isActive, block.id, region.r1, region.c1, region.r2, region.c2]);
+    window.dispatchEvent(new CustomEvent('mynote:table-style-state', {
+      detail: readTableDataStyle(table),
+    }));
+  }, [isActive, block.id, region.r1, region.c1, region.r2, region.c2, table.header, table.stylePreset, table.bandedRows, table.firstCol]);
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -1213,7 +1245,10 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
   const grid = (
       <table
         ref={mobile ? setMobileTable : undefined}
-        className="rich-table"
+        className={`rich-table${table.header ? ' has-header' : ''}`}
+        data-table-style={table.stylePreset && table.stylePreset !== 'default' ? table.stylePreset : undefined}
+        data-banded-rows={table.bandedRows ? 'true' : undefined}
+        data-first-col={table.firstCol ? 'true' : undefined}
         aria-label={mobile ? '表格内容' : undefined}
         style={
           {
@@ -1296,7 +1331,7 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
       <div className="mobile-table-block" ref={wrapRef} data-active={!isReadOnly && isActive ? 'true' : undefined}>
         {!isReadOnly && isActive && mobileTable && <MobileTableChrome frameRef={wrapRef} table={mobileTable} grip={mobileGrip}
           onGrip={setMobileGrip} onAction={applyMobileTool} revision={table} fill={isUniformMobileFill ? mobileFill : undefined} border={table.border}
-          header={Boolean(table.header)} canMerge={canMergeMobile} canSplit={mobileSpans.length > 0} canDelete={Boolean(onDeleteTable)} />}
+          header={Boolean(table.header)} styleState={readTableDataStyle(table)} canMerge={canMergeMobile} canSplit={mobileSpans.length > 0} canDelete={Boolean(onDeleteTable)} />}
 
         <div ref={mobileEditorRef} className="table-wrap mobile-table-editable" contentEditable={!isReadOnly} suppressContentEditableWarning spellCheck={false}
           aria-label="编辑表格"
@@ -1628,7 +1663,11 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
         clearCellFormat={() => ribbonActions.current('clearFormat')}
         setCellAlign={setCellAlign}
         setBorder={setBorder}
+        styleState={readTableDataStyle(table)}
+        onSelectStylePreset={applyStylePreset}
         toggleHeader={toggleHeader}
+        toggleBandedRows={toggleBandedRows}
+        toggleFirstCol={toggleFirstCol}
         onDeleteTable={onDeleteTable}
       />
       )}

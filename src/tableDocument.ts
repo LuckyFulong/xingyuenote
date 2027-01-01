@@ -1,4 +1,5 @@
 import type { Block } from './types';
+import { readTableDataStyle, writeInlineTableStyle } from './tableStyles.ts';
 
 /** Present old standalone tables as editable document content. The original
  * table data stays on the block for compatibility with older backups. */
@@ -7,7 +8,8 @@ export function tableBlockToDocument(block: Block): Block {
   if (block.type !== 'table' || !data) return block;
 
   const table = document.createElement('table');
-  table.className = `inline-table${data.header ? ' has-header' : ''}`;
+  table.className = 'inline-table';
+  writeInlineTableStyle(table, readTableDataStyle(data));
   const total = data.colWidths.reduce((sum, width) => sum + width, 0) || 520;
   table.style.width = `${total}px`;
   if (data.border) {

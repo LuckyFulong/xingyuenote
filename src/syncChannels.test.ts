@@ -144,6 +144,13 @@ test('multi-device sync master toggle defaults to local-only and respects explic
     saveSyncEnabled(true);
     assert.equal(readSyncEnabled(), true);
     assert.equal(isCloudSyncActive(), true);
+
+    // Explicitly turning sync off also overrides a configured localfolder rootDir.
+    storage.local.set('mynote.sync.activeChannel', 'localfolder');
+    storage.local.set('mynote.localfolder.v1', JSON.stringify({ rootDir: 'C:\\Users\\demo\\OneDrive\\应用\\XingYueNote\\vault', deviceId: 'lf-1' }));
+    saveSyncEnabled(false);
+    assert.equal(readSyncEnabled(), false);
+    assert.equal(isCloudSyncActive(), false);
   } finally {
     storage.restore();
   }

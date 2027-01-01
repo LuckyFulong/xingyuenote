@@ -26,6 +26,7 @@ import type { Block, InkStroke, Notebook, Page, Section } from './types';
 import { getAsset } from './db';
 import { resolveAssetBlob } from './assets';
 import { tableBlockToDocument } from './tableDocument';
+import { getTableStylePreset, readInlineTableStyle } from './tableStyles';
 import { listMarkerStyle } from './listFormatting';
 import { escapeHtml, safeLinkHref } from './editor';
 import { arrowHeadPoints, smoothStrokeSvgPath, strokesBoundingBox } from './inkGeometry';
@@ -211,9 +212,14 @@ async function inlineContentToDocx(
   root: HTMLElement,
   alignment?: (typeof AlignmentType)[keyof typeof AlignmentType],
   shading?: ParagraphShading,
+  defaults?: { bold?: boolean; color?: string },
 ): Promise<DocxBlock[]> {
   const output: DocxBlock[] = [];
   let runs: (TextRun | OfficeMath | ImageRun | ExternalHyperlink)[] = [];
+  const defaultRunStyle: RunStyle = {
+    ...(defaults?.bold ? { bold: true } : {}),
+    ...(defaults?.color ? { color: defaults.color } : {}),
+  };
   const flush = () => {
     if (runs.length) output.push(new Paragraph({ children: runs, alignment, shading }));
     runs = [];
@@ -221,7 +227,7 @@ async function inlineContentToDocx(
   const visit = async (node: Node): Promise<void> => {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = (node.nodeValue ?? '').replace(/\u200b/g, '');
-      if (text) runs.push(new TextRun({ text }));
+      if (text) runs.push(new TextRun({ text, ...defaultRunStyle }));
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -247,10 +253,10 @@ async function inlineContentToDocx(
     }
     if (el.classList.contains('todo')) {
       const checked = el.getAttribute('data-checked') === 'true';
-      runs.push(new TextRun({ text: checked ? '\u2611 ' : '\u2610 ' }));
+      runs.push(new TextRun({ text: checked ? '\u2611 ' : '\u2610 ', ...defaultRunStyle }));
       return;
     }
-    const style: RunStyle = {};
+    const style: RunStyle = { ...defaultRunStyle };
     if (el.tagName === 'STRONG' || el.tagName === 'B') style.bold = true;
     if (el.tagName === 'EM' || el.tagName === 'I') style.italics = true;
     if (el.tagName === 'U') style.underline = { type: 'single' };
@@ -345,36 +351,133 @@ async function tableToDocx(el: HTMLElement): Promise<Table> {
     if (widths.some((width) => width > 0)) columnWidths = widths;
   }
 
+  const tableStyle = readInlineTableStyle(el as HTMLTableElement);
+  const preset = getTableStylePreset(tableStyle.preset);
+  const palette = preset.light;
+  const rawBorderWidth = el.style.getPropertyValue('--inline-border-width').trim();
+  const parsedBorderWidth = rawBorderWidth ? Number.parseFloat(rawBorderWidth) : 1;
+  const borderHidden = Number.isFinite(parsedBorderWidth) && parsedBorderWidth === 0;
+  const rawBorderColor = el.style.getPropertyValue('--inline-border-color').trim();
+  const explicitBorderHex = rawBorderColor ? rgbToHex(rawBorderColor)?.toUpperCase() ?? null : null;
+  const isDashed = el.style.getPropertyValue('--inline-border-style').trim() === 'dashed';
+  const presetBorderHex = (rgbToHex(palette.border) ?? 'D0D0D0').toUpperCase();
+  const accentBorderHex = (rgbToHex(palette.accentBorder) ?? presetBorderHex).toUpperCase();
+  const headerBgHex = palette.headerBg !== 'transparent' ? rgbToHex(palette.headerBg)?.toUpperCase() ?? null : null;
+  const headerTextHex = rgbToHex(palette.headerText)?.toUpperCase() ?? null;
+  const stripeBgHex = palette.stripeBg !== 'transparent' ? rgbToHex(palette.stripeBg)?.toUpperCase() ?? null : null;
+  const firstColBgHex = palette.firstColBg !== 'transparent' ? rgbToHex(palette.firstColBg)?.toUpperCase() ?? null : null;
+  const rowCount = rows.length;
+  const noneBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' } as const;
+  const makeLineBorder = (color: string, size: number, dashed = false) => ({
+    style: dashed ? BorderStyle.DASHED : BorderStyle.SINGLE,
+    size,
+    color,
+  });
+  const occupied = new Set<string>();
+
   return new Table({
     columnWidths,
     width: { size: 100, type: WidthType.PERCENTAGE },
-    rows: await Promise.all(rows.map(async (row) => new TableRow({
-      children: await Promise.all(row.map(async (cell) => {
+    rows: await Promise.all(rows.map(async (row, ri) => {
+      let colCursor = 0;
+      const cellEntries = row.map((cell) => {
+        while (occupied.has(`${ri}:${colCursor}`)) colCursor += 1;
+        const ci = colCursor;
         const cellElement = typeof cell === 'string' ? null : cell as HTMLTableCellElement;
-        const children = typeof cell === 'string'
-          ? [new Paragraph({ children: [new TextRun({ text: cell })] })]
-          : await inlineContentToDocx(cell, cellElement?.style.textAlign === 'center'
-            ? AlignmentType.CENTER
-            : cellElement?.style.textAlign === 'right' ? AlignmentType.RIGHT : undefined);
-        const content = children.length ? children : [new Paragraph({ text: '' })];
-        const style: {
-          shading?: { fill: string };
-          columnSpan?: number;
-          rowSpan?: number;
-          verticalAlign?: 'top' | 'center' | 'bottom';
-        } = {};
-        if (cellElement) {
-          const fill = rgbToHex(cellElement.style.backgroundColor);
-          if (fill) style.shading = { fill: fill.toUpperCase() };
-          if (cellElement.colSpan > 1) style.columnSpan = cellElement.colSpan;
-          if (cellElement.rowSpan > 1) style.rowSpan = cellElement.rowSpan;
-          const vertical = cellElement.style.verticalAlign;
-          if (vertical === 'middle') style.verticalAlign = 'center';
-          else if (vertical === 'top' || vertical === 'bottom') style.verticalAlign = vertical;
+        const rowSpan = cellElement?.rowSpan && cellElement.rowSpan > 1 ? cellElement.rowSpan : 1;
+        const colSpan = cellElement?.colSpan && cellElement.colSpan > 1 ? cellElement.colSpan : 1;
+        for (let dr = 0; dr < rowSpan; dr += 1) {
+          for (let dc = 0; dc < colSpan; dc += 1) {
+            occupied.add(`${ri + dr}:${ci + dc}`);
+          }
         }
-        return new TableCell({ children: content, ...style });
-      })),
-    }))),
+        colCursor += colSpan;
+        return { cell, cellElement, ci, rowSpan };
+      });
+      return new TableRow({
+        children: await Promise.all(cellEntries.map(async ({ cell, cellElement, ci, rowSpan }) => {
+          const isHeaderCell = tableStyle.header && ri === 0;
+          const isFirstColCell = tableStyle.firstCol && ci === 0;
+          const isStripedRow = tableStyle.bandedRows && (tableStyle.header ? (ri > 0 && ri % 2 === 0) : (ri % 2 === 1));
+          const isLastRow = (ri + rowSpan - 1) >= rowCount - 1;
+          const cellDefaults = (isHeaderCell || isFirstColCell)
+            ? {
+                bold: true,
+                ...(isHeaderCell && headerTextHex && tableStyle.preset !== 'default' ? { color: headerTextHex } : {}),
+              }
+            : undefined;
+          const children = typeof cell === 'string'
+            ? [new Paragraph({ children: [new TextRun({ text: cell, ...(cellDefaults ?? {}) })] })]
+            : await inlineContentToDocx(
+                cell,
+                cellElement?.style.textAlign === 'center'
+                  ? AlignmentType.CENTER
+                  : cellElement?.style.textAlign === 'right' ? AlignmentType.RIGHT : undefined,
+                undefined,
+                cellDefaults,
+              );
+          const content = children.length ? children : [new Paragraph({ text: '' })];
+          const manualFill = cellElement ? rgbToHex(cellElement.style.backgroundColor)?.toUpperCase() ?? null : null;
+          const autoFill = isHeaderCell
+            ? headerBgHex
+            : isFirstColCell
+              ? firstColBgHex
+              : isStripedRow
+                ? stripeBgHex
+                : null;
+          const fill = manualFill ?? autoFill;
+          const lineColor = explicitBorderHex ?? presetBorderHex;
+          const lineSize = Number.isFinite(parsedBorderWidth) && parsedBorderWidth > 0
+            ? Math.max(4, Math.round(parsedBorderWidth * 4))
+            : 4;
+          const borders = borderHidden
+            ? { top: noneBorder, bottom: noneBorder, left: noneBorder, right: noneBorder }
+            : preset.borderKind === 'three-line'
+              ? {
+                  top: ri === 0 ? makeLineBorder(presetBorderHex, 12) : noneBorder,
+                  bottom: isLastRow
+                    ? makeLineBorder(presetBorderHex, 12)
+                    : (isHeaderCell ? makeLineBorder(presetBorderHex, 6) : noneBorder),
+                  left: noneBorder,
+                  right: noneBorder,
+                }
+              : preset.borderKind === 'horizontal'
+                ? {
+                    top: makeLineBorder(presetBorderHex, 4),
+                    bottom: isHeaderCell ? makeLineBorder(accentBorderHex, 8) : makeLineBorder(presetBorderHex, 4),
+                    left: noneBorder,
+                    right: noneBorder,
+                  }
+                : {
+                    top: makeLineBorder(lineColor, lineSize, isDashed),
+                    bottom: makeLineBorder(
+                      isHeaderCell && !explicitBorderHex && tableStyle.preset !== 'default' ? accentBorderHex : lineColor,
+                      lineSize,
+                      isDashed,
+                    ),
+                    left: makeLineBorder(lineColor, lineSize, isDashed),
+                    right: makeLineBorder(lineColor, lineSize, isDashed),
+                  };
+
+          const style: {
+            shading?: { fill: string };
+            borders?: typeof borders;
+            columnSpan?: number;
+            rowSpan?: number;
+            verticalAlign?: 'top' | 'center' | 'bottom';
+          } = { borders };
+          if (fill) style.shading = { fill };
+          if (cellElement) {
+            if (cellElement.colSpan > 1) style.columnSpan = cellElement.colSpan;
+            if (cellElement.rowSpan > 1) style.rowSpan = cellElement.rowSpan;
+            const vertical = cellElement.style.verticalAlign;
+            if (vertical === 'middle') style.verticalAlign = 'center';
+            else if (vertical === 'top' || vertical === 'bottom') style.verticalAlign = vertical;
+          }
+          return new TableCell({ children: content, ...style });
+        })),
+      });
+    })),
   });
 }
 

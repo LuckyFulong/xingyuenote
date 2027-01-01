@@ -1,4 +1,5 @@
 /** Core data model for Mynote. */
+import type { TableStylePresetId } from './tableStyles';
 
 export interface Notebook {
   id: string;
@@ -119,6 +120,12 @@ export interface TableData {
   /** Per-cell text alignment, keyed by `row:col`. */
   cellAlign?: Record<string, CellAlign>;
   border?: TableBorder;
+  /** Optional named table style preset (`default` when omitted). */
+  stylePreset?: TableStylePresetId;
+  /** Optional alternating row striping (banded rows). */
+  bandedRows?: boolean;
+  /** Optional emphasized first column. */
+  firstCol?: boolean;
 }
 
 export const BLOCK_BG_OPTIONS: { value: string | null; label: string; preview: string }[] = [

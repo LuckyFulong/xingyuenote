@@ -16,6 +16,7 @@ import {
   type CellRect,
 } from '../../tableSelection';
 import { compareSortValues, parseSortValue } from '../../tableSort';
+import { applyTableStylePreset, isValidTableStylePreset, readInlineTableStyle, writeInlineTableStyle } from '../../tableStyles';
 import { applyCellTextAction } from '../../tableCellFormatting';
 import {
   colIndexToLetters,
@@ -423,7 +424,27 @@ export function useTextBlockTableEvents({
         });
         return;
       } else if (action === 'header') {
-        table.classList.toggle('has-header');
+        const currentStyle = readInlineTableStyle(table);
+        const nextStyle = { ...currentStyle, header: !currentStyle.header };
+        writeInlineTableStyle(table, nextStyle);
+        window.dispatchEvent(new CustomEvent('mynote:table-style-state', { detail: nextStyle }));
+      } else if (action === 'bandedRows') {
+        const currentStyle = readInlineTableStyle(table);
+        const nextStyle = { ...currentStyle, bandedRows: !currentStyle.bandedRows };
+        writeInlineTableStyle(table, nextStyle);
+        window.dispatchEvent(new CustomEvent('mynote:table-style-state', { detail: nextStyle }));
+      } else if (action === 'firstCol') {
+        const currentStyle = readInlineTableStyle(table);
+        const nextStyle = { ...currentStyle, firstCol: !currentStyle.firstCol };
+        writeInlineTableStyle(table, nextStyle);
+        window.dispatchEvent(new CustomEvent('mynote:table-style-state', { detail: nextStyle }));
+      } else if (action.startsWith('tableStyle:')) {
+        const rawPreset = action.slice('tableStyle:'.length);
+        if (isValidTableStylePreset(rawPreset)) {
+          const nextStyle = applyTableStylePreset(readInlineTableStyle(table), rawPreset);
+          writeInlineTableStyle(table, nextStyle);
+          window.dispatchEvent(new CustomEvent('mynote:table-style-state', { detail: nextStyle }));
+        }
       } else if (action === 'tableAlignLeft' || action === 'tableAlignCenter' || action === 'tableAlignRight') {
         const align = action === 'tableAlignLeft' ? 'left' : action === 'tableAlignCenter' ? 'center' : 'right';
         table.style.marginLeft = align === 'left' ? '0' : 'auto';

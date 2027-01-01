@@ -1072,7 +1072,7 @@ export function SettingsDialog() {
                                 本机数据库（<code>xingyuenote.db</code>）与附件统一保存在下方非网盘本地目录（附件按 SHA-256 去重存放于 <code>attachments</code> 子目录）。当前共{' '}
                                 <strong>{vaultInfo ? vaultInfo.fileCount : '…'}</strong> 个附件文件，占用{' '}
                                 <strong>{vaultInfo ? formatBytes(vaultInfo.totalBytes) : '…'}</strong>。
-                                {isDesktop && ' 如需 OneDrive 多端同步，请保持本机库在普通本地盘符，并前往「笔记同步 → OneDrive 本地目录」绑定同步文件夹。'}
+                                {isDesktop && ' 如需 OneDrive 多端同步，请保持本机库在普通本地盘符，并前往「多端同步 → OneDrive 本地目录」绑定同步文件夹。'}
                               </p>
                               {vaultInfo?.cloudSyncWarning && (
                                 <div
@@ -1131,7 +1131,7 @@ export function SettingsDialog() {
                                         if (!picked) return;
                                         const ok = await confirmDialog({
                                           title: '更改本地笔记库位置',
-                                          message: `将本机数据库与附件目录切换到：\n${picked}\n\n系统会自动复制现有数据库与附件到新目录（不会删除原目录文件，也不会改动「笔记同步」中的网盘目录）。确定继续吗？`,
+                                          message: `将本机数据库与附件目录切换到：\n${picked}\n\n系统会自动复制现有数据库与附件到新目录（不会删除原目录文件，也不会改动「多端同步」中的网盘目录）。确定继续吗？`,
                                           confirmLabel: '确认切换',
                                         });
                                         if (!ok) return;

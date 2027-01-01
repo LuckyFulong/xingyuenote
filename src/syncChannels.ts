@@ -40,7 +40,7 @@ export function readActiveSyncChannel(): SyncChannel {
 
 export const SYNC_SETTINGS_CHANGED_EVENT = 'mynote-sync-settings-changed';
 
-function emitSyncSettingsChanged(): void {
+export function emitSyncSettingsChanged(): void {
   try {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(SYNC_SETTINGS_CHANGED_EVENT));

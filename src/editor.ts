@@ -3,6 +3,7 @@ import { equationAlignment, makeEquationsStatic, renderStaticEquationElement, se
 import { normalizeInlineAttachmentElement } from './inlineAttachmentDom.ts';
 import { normalizeSemanticTag } from './semanticTags.ts';
 import { cellPosition, insertTableColumn, insertTableRow, tableGrid, tableRows } from './tableSelection.ts';
+import { isValidTableStylePreset } from './tableStyles.ts';
 import { normalizeTodoMarkers, TODO_MARKER_SELECTOR } from './todoMarker.ts';
 import { appendPasteSource, stripClipboardHtmlHeader } from './pasteSource.ts';
 import type { FormatPaintStyle } from './types';
@@ -1240,6 +1241,9 @@ export function sanitizeHtml(html: string): string {
       }
 
       const hadTableHeader = child.tagName === 'TABLE' && child.classList.contains('has-header');
+      const hadTableStyle = child.tagName === 'TABLE' ? child.getAttribute('data-table-style') : null;
+      const hadBandedRows = child.tagName === 'TABLE' && child.getAttribute('data-banded-rows') === 'true';
+      const hadFirstCol = child.tagName === 'TABLE' && child.getAttribute('data-first-col') === 'true';
       const parsedAnchorInternal = child.tagName === 'A' ? parseInternalLinkHref(child.getAttribute('href')) : null;
       for (const attr of Array.from(child.attributes)) {
         if (
@@ -1339,6 +1343,11 @@ export function sanitizeHtml(html: string): string {
       if (child.tagName === 'TABLE') {
         child.classList.add('inline-table');
         if (hadTableHeader) child.classList.add('has-header');
+        if (isValidTableStylePreset(hadTableStyle) && hadTableStyle !== 'default') {
+          child.setAttribute('data-table-style', hadTableStyle);
+        }
+        if (hadBandedRows) child.setAttribute('data-banded-rows', 'true');
+        if (hadFirstCol) child.setAttribute('data-first-col', 'true');
         normalizeSanitizedTable(child as HTMLTableElement);
       }
     }

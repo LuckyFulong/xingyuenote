@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './styles/base.css';
+import './tableStyles.css';
 import { isNativeShell } from './platform';
 import { handleBootOAuthCallback } from './oauthPkce';
 import { hydrateSecureStore, SECURE_STORAGE_KEYS } from './secureStore';
