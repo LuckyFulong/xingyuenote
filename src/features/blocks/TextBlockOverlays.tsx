@@ -395,7 +395,7 @@ export function TextBlockOverlays({
           className="callout-chrome"
           contentEditable={false}
           style={{
-            top: activeCallout.top + 8,
+            top: activeCallout.top + 1,
             left: activeCallout.left + Math.max(96, activeCallout.width - 8),
           }}
           onPointerDown={(event) => event.stopPropagation()}

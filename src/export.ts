@@ -64,6 +64,11 @@ const DROP_SELECTORS = [
   '.page-title-details',
   '.code-block-chrome',
   '.callout-chrome',
+  '.divider-chrome',
+  '.outline-fold-layer',
+  '.inline-image-frame',
+  '.inline-image-handle',
+  '.mobile-inline-anchor',
 ].join(', ');
 
 /**
@@ -256,15 +261,6 @@ ${css}
   .exported-title { border: none !important; background: transparent !important; }
   .block { box-shadow: none !important; }
   .block-editable, .cell-editable { outline: none !important; }
-  .prose pre.code-block { padding-top: 10px !important; }
-  .prose pre.code-block[data-lang]:not([data-lang="plaintext"])::before {
-    content: attr(data-lang);
-    display: block;
-    font-size: 11px;
-    color: var(--text-muted);
-    margin-bottom: 4px;
-    text-transform: uppercase;
-  }
   ::highlight(mynote-find), ::highlight(mynote-find-active) { background: transparent; }
 
   /* Print: reflow the freeform page cleanly instead of pushing a whole tall block to page 2. */
