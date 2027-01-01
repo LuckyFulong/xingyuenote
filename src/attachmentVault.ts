@@ -13,6 +13,7 @@ export interface VaultInfo {
   isLegacyDefault?: boolean;
   canMigrateToAppDir?: boolean;
   appDirPath?: string;
+  cloudSyncWarning?: string | null;
   fileCount: number;
   totalBytes: number;
 }

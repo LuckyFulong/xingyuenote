@@ -71,10 +71,9 @@ import {
   useUiPreferences,
 } from './uiPreferences';
 import { getVaultInfo, hasNativeAttachmentVault, openVaultDirectory, setVaultDataDir, type VaultInfo } from '../../attachmentVault';
-import { clearLocalFolderSyncConfig, loadLocalFolderSyncConfig, pickLocalSyncDirectory, saveLocalFolderSyncConfig } from '../../localFolderSync';
-import { getAutoSyncState, refreshAutoSyncConfig } from '../../autoSyncScheduler';
+import { loadLocalFolderSyncConfig, pickLocalSyncDirectory } from '../../localFolderSync';
+import { getAutoSyncState } from '../../autoSyncScheduler';
 import { getSyncCoordinatorState } from '../../syncCoordinator';
-import { runActiveCloudSync } from '../../cloudSyncActions';
 import { readActiveSyncChannel, readSyncEnabled } from '../../syncChannels';
 import { runScopedExport, type ExportFormat, type ExportLayout, type ExportScope } from '../../exportBundle';
 import { MigrationCenterModal } from '../../shared/ui/MigrationCenterModal';
@@ -1022,11 +1021,13 @@ export function SettingsDialog() {
                   const isOneDriveBound = readSyncEnabled()
                     && readActiveSyncChannel() === 'localfolder'
                     && Boolean(localFolderCfg.rootDir.trim());
-                  const storageBadge = isOneDriveBound
-                    ? '● 已绑定 OneDrive 本地目录'
-                    : vaultInfo?.isCustom
-                      ? '● 自动保存到自定义目录'
-                      : '● 系统默认目录';
+                  const storageBadge = vaultInfo?.cloudSyncWarning
+                    ? '⚠ 位于网盘目录（请迁出）'
+                    : isOneDriveBound
+                      ? '● 本机独立库 + OneDrive 同步'
+                      : vaultInfo?.isCustom
+                        ? '● 自动保存到自定义目录'
+                        : '● 系统默认目录';
                   return (
                     <>
                       <div className="settings-view-header">
@@ -1068,11 +1069,27 @@ export function SettingsDialog() {
                           {hasNativeAttachmentVault() ? (
                             <>
                               <p className="setting-note" style={{ margin: 0 }}>
-                                笔记分片与附件统一保存在下方目录（附件按 SHA-256 去重存放于 <code>attachments</code> 子目录）。当前共{' '}
+                                本机数据库（<code>xingyuenote.db</code>）与附件统一保存在下方非网盘本地目录（附件按 SHA-256 去重存放于 <code>attachments</code> 子目录）。当前共{' '}
                                 <strong>{vaultInfo ? vaultInfo.fileCount : '…'}</strong> 个附件文件，占用{' '}
                                 <strong>{vaultInfo ? formatBytes(vaultInfo.totalBytes) : '…'}</strong>。
-                                {isDesktop && ' 仅本机使用时无需开启同步，修改停笔后将自动保存到该目录。'}
+                                {isDesktop && ' 如需 OneDrive 多端同步，请保持本机库在普通本地盘符，并前往「笔记同步 → OneDrive 本地目录」绑定同步文件夹。'}
                               </p>
+                              {vaultInfo?.cloudSyncWarning && (
+                                <div
+                                  role="alert"
+                                  style={{
+                                    padding: '10px 12px',
+                                    borderRadius: 8,
+                                    border: '1px solid rgba(196, 43, 28, 0.35)',
+                                    background: 'rgba(196, 43, 28, 0.08)',
+                                    color: '#c42b1c',
+                                    fontSize: 12.5,
+                                    lineHeight: 1.5,
+                                  }}
+                                >
+                                  {vaultInfo.cloudSyncWarning}
+                                </div>
+                              )}
                               <div className="settings-vault-path">{activeDataDir || '正在读取本地笔记库目录…'}</div>
                               <div className="button-row" style={{ flexWrap: 'wrap' }}>
                                 {isDesktop && vaultInfo?.isLegacyDefault && vaultInfo?.canMigrateToAppDir && vaultInfo?.appDirPath && (
@@ -1084,7 +1101,7 @@ export function SettingsDialog() {
                                       const targetDir = vaultInfo.appDirPath!;
                                       const ok = await confirmDialog({
                                         title: '迁移到应用所在目录',
-                                        message: `将现有本地笔记库与附件从 C 盘旧默认目录迁移到：\n${targetDir}\n\n系统会自动复制现有附件并将当前笔记写入新目录（原目录文件会保留作为备份）。确定继续吗？`,
+                                        message: `将现有本地笔记库与附件从 C 盘旧默认目录迁移到：\n${targetDir}\n\n系统会自动复制现有数据库与附件到新目录（原目录文件会保留作为备份，不影响已配置的云同步目录）。确定继续吗？`,
                                         confirmLabel: '一键迁移',
                                       });
                                       if (!ok) return;
@@ -1092,10 +1109,7 @@ export function SettingsDialog() {
                                       try {
                                         const nextInfo = await setVaultDataDir(targetDir, true);
                                         setVaultInfo(nextInfo);
-                                        saveLocalFolderSyncConfig({ ...loadLocalFolderSyncConfig(), rootDir: nextInfo.dataDir || targetDir });
-                                        refreshAutoSyncConfig();
-                                        notify('已迁移到应用所在目录，正在后台写入最新笔记…');
-                                        void runActiveCloudSync({ channel: 'localfolder', mode: 'incremental', background: true });
+                                        notify('已将本机笔记库迁移到应用所在目录');
                                       } catch (error) {
                                         notify(`迁移失败：${(error as Error).message}`);
                                       } finally {
@@ -1117,17 +1131,14 @@ export function SettingsDialog() {
                                         if (!picked) return;
                                         const ok = await confirmDialog({
                                           title: '更改本地笔记库位置',
-                                          message: `将本地笔记库与附件目录切换到：\n${picked}\n\n系统会自动复制现有附件并将当前笔记写入新目录（不会删除原目录文件）。确定继续吗？`,
+                                          message: `将本机数据库与附件目录切换到：\n${picked}\n\n系统会自动复制现有数据库与附件到新目录（不会删除原目录文件，也不会改动「笔记同步」中的网盘目录）。确定继续吗？`,
                                           confirmLabel: '确认切换',
                                         });
                                         if (!ok) return;
                                         setVaultBusy(true);
                                         const nextInfo = await setVaultDataDir(picked, true);
                                         setVaultInfo(nextInfo);
-                                        saveLocalFolderSyncConfig({ ...loadLocalFolderSyncConfig(), rootDir: nextInfo.dataDir || picked });
-                                        refreshAutoSyncConfig();
-                                        notify('本地笔记库位置已切换，正在后台写入最新笔记…');
-                                        void runActiveCloudSync({ channel: 'localfolder', mode: 'incremental', background: true });
+                                        notify('本机笔记库位置已切换');
                                       } catch (error) {
                                         notify(`更改目录失败：${(error as Error).message}`);
                                       } finally {
@@ -1202,7 +1213,7 @@ export function SettingsDialog() {
                                     onClick={async () => {
                                       const ok = await confirmDialog({
                                         title: '恢复默认保存位置',
-                                        message: '将本地笔记库路径恢复为系统默认目录，并复制现有附件回默认目录（原目录文件会保留）。确定继续吗？',
+                                        message: '将本机数据库路径恢复为系统默认目录，并复制现有数据库与附件回默认目录（原目录文件会保留，不影响已配置的云同步目录）。确定继续吗？',
                                         confirmLabel: '恢复默认',
                                       });
                                       if (!ok) return;
@@ -1210,8 +1221,6 @@ export function SettingsDialog() {
                                       try {
                                         const nextInfo = await setVaultDataDir(null, true);
                                         setVaultInfo(nextInfo);
-                                        clearLocalFolderSyncConfig();
-                                        refreshAutoSyncConfig();
                                         notify('已恢复为系统默认保存位置');
                                       } catch (error) {
                                         notify(`恢复默认位置失败：${(error as Error).message}`);

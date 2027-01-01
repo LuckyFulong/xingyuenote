@@ -7,8 +7,7 @@ import { EncryptedSectionLockedError, encryptBlockAtRest, getSessionLockKey, isB
 import { initAutoSyncRuntime, notifyAutoSyncLocalWrite, notifyAutoSyncPageSwitch, refreshAutoSyncConfig } from './autoSyncScheduler';
 import { initAutoOcrRuntime } from './features/ocr/autoOcrQueue';
 import { isCloudSyncActive, readActiveSyncChannel, readSyncEnabled } from './syncChannels';
-import { isLanSyncStagePath, loadLocalFolderSyncConfig, saveLocalFolderSyncConfig } from './localFolderSync';
-import { getVaultInfo } from './attachmentVault';
+import { clearLocalFolderSyncConfig, isLanSyncStagePath, loadLocalFolderSyncConfig } from './localFolderSync';
 import { runActiveCloudSync } from './cloudSyncActions';
 import { loadLanSyncConfig, startLanRealtimeSubscription } from './lanSync';
 import { consumeNativeOAuthCallbackUrl, consumeNativeSharePayload, isCapacitorRuntime, isTauriRuntime, openExternalUrl, resolveUiShellMode, syncNativeSafeAreaInsets, syncNativeSystemBars, tauriInvoke, type UiShellMode } from './platform';
@@ -329,16 +328,9 @@ export default function App() {
         });
     const stopAutoOcr = initAutoOcrRuntime();
     const initialLocalRoot = loadLocalFolderSyncConfig().rootDir.trim();
-    if (isTauriRuntime() && (!initialLocalRoot || isLanSyncStagePath(initialLocalRoot))) {
-      void getVaultInfo()
-        .then((info) => {
-          const dir = info?.dataDir?.trim();
-          const latestRoot = loadLocalFolderSyncConfig().rootDir.trim();
-          if (!dir || (latestRoot && !isLanSyncStagePath(latestRoot))) return;
-          saveLocalFolderSyncConfig({ ...loadLocalFolderSyncConfig(), rootDir: dir });
-          refreshAutoSyncConfig();
-        })
-        .catch(() => {});
+    if (isTauriRuntime() && initialLocalRoot && isLanSyncStagePath(initialLocalRoot)) {
+      clearLocalFolderSyncConfig();
+      refreshAutoSyncConfig();
     }
     let lastPageId = useStore.getState().currentPageId;
     const unsubPageSwitch = useStore.subscribe((state) => {

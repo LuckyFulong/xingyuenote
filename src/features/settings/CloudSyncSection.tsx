@@ -55,7 +55,7 @@ import {
 import type { EntityConflictResolution, PageConflictResolution } from '../../syncEngine';
 import { cleanupActiveCloudOrphanAssets, runActiveCloudSync, type CloudSyncRunResult } from '../../cloudSyncActions';
 import { isSyncChannelConfigured, readActiveSyncChannel, readSyncEnabled, saveActiveSyncChannel, saveSyncEnabled } from '../../syncChannels';
-import { getVaultInfo, setVaultDataDir } from '../../attachmentVault';
+import { getVaultInfo } from '../../attachmentVault';
 import {
   clearLocalFolderSyncConfig,
   detectOneDriveSyncDir,
@@ -186,13 +186,11 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
         if (cancelled) return;
         const dir = info?.dataDir?.trim() || '';
         setVaultDataDirState(dir);
-        if (dir) {
-          const current = loadLocalFolderSyncConfig();
-          if (!current.rootDir.trim() || isLanSyncStagePath(current.rootDir)) {
-            const healed = saveLocalFolderSyncConfig({ ...current, rootDir: dir });
-            setLocalFolder(healed);
-            refreshAutoSyncConfig();
-          }
+        const current = loadLocalFolderSyncConfig();
+        if (current.rootDir.trim() && isLanSyncStagePath(current.rootDir)) {
+          const cleared = clearLocalFolderSyncConfig();
+          setLocalFolder(cleared);
+          refreshAutoSyncConfig();
         }
       })
       .catch(() => {});
@@ -245,16 +243,24 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
     if (desktopNative) {
       const info = await validateLocalSyncDir(trimmed);
       const target = info.normalizedPath;
-      await setVaultDataDir(target, true);
       const saved = saveLocalFolderSyncConfig({ ...localFolder, rootDir: target });
       setLocalFolder(saved);
       refreshAutoSyncConfig();
+      const normTarget = target.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+      const normVault = vaultDataDir.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+      const overlapsVault = Boolean(
+        normVault && (normVault === normTarget || normVault.startsWith(`${normTarget}\\`) || normTarget.startsWith(`${normVault}\\`)),
+      );
       updateSyncCoordinator({
         status: info.hasManifest
-          ? `已绑定 OneDrive 目录并统一本地笔记库（发现 ${info.pageCount} 个云端同步页）`
-          : '已绑定 OneDrive 目录并统一本地笔记库，后台将自动增量同步',
+          ? `已绑定 OneDrive 同步目录（发现 ${info.pageCount} 个云端同步页），本机数据库保持独立`
+          : '已绑定 OneDrive 同步目录，后台将自动增量同步分片',
       });
-      notify('已绑定 OneDrive 本地目录，本地笔记库已同步指向该位置');
+      notify(
+        overlapsVault
+          ? '已绑定同步目录。注意：检测到本机数据库与同步目录重叠，请到「存储与备份」将本机库迁出网盘以避免 .db-shm 占用。'
+          : '已绑定 OneDrive 同步目录（本机数据库保持在非网盘目录，同盘附件自动硬链接省空间）',
+      );
       void runActiveCloudSync({ channel: 'localfolder', mode: 'incremental', background: true });
     } else {
       const saved = saveLocalFolderSyncConfig({ ...localFolder, rootDir: trimmed });
@@ -494,11 +500,11 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
           >
             <div style={{ fontSize: 13.5, fontWeight: 600 }}>当前为「仅本机使用」模式（所有笔记与附件只保存在本机）</div>
             <p className="setting-note" style={{ margin: 0 }}>
-              应用不会发起任何网络同步或局域网服务。你可以在{desktopNative ? '左侧' : ''}「本地保存」中随时指定本机任意目录作为统一笔记库，编辑内容停笔后自动保存。
+              应用不会发起任何网络同步或局域网服务。你可以在{desktopNative ? '左侧' : ''}「存储与备份」中随时指定本机非网盘目录作为本地笔记库，编辑内容停笔后自动保存。
             </p>
-            {desktopNative && (vaultDataDir || (!isLanSyncStagePath(localFolder.rootDir) && localFolder.rootDir.trim())) && (
+            {desktopNative && vaultDataDir && (
               <p className="setting-note" style={{ margin: 0 }}>
-                当前本机笔记库目录：<code>{vaultDataDir || localFolder.rootDir.trim()}</code>
+                当前本机笔记库目录：<code>{vaultDataDir}</code>
               </p>
             )}
             <p className="setting-note" style={{ margin: '2px 0 0' }}>
@@ -878,7 +884,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
       {channel === 'localfolder' && (
         <>
           <p className="setting-note" style={{ marginBottom: 8 }}>
-            借助电脑自带的 OneDrive 客户端搬运笔记分片，无需在应用内登录微软账号。绑定 <code>OneDrive\应用\XingYueNote\{oneDrive.remoteFolder || 'vault'}</code> 后，将同时把「数据与存储」中的本地笔记库统一指向该目录（不产生重复副本），手机端登录「OneDrive 账号直连」即可读写完全同一份文件。
+            借助电脑自带的 OneDrive 客户端搬运笔记分片，无需在应用内登录微软账号。绑定 <code>OneDrive\应用\XingYueNote\{oneDrive.remoteFolder || 'vault'}</code> 后，本机 SQLite 数据库仍保存在非网盘本地目录（彻底避免 <code>.db-shm</code> 占用冲突），该目录仅存放分片 JSON 与附件（与本机库同盘时附件自动采用硬链接，不占双份空间），手机端登录「OneDrive 账号直连」即可完全互通。
           </p>
           {!desktopNative && (
             <p className="setting-note" style={{ marginBottom: 8, color: '#c42b1c' }}>

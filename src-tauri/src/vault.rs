@@ -24,6 +24,7 @@ pub struct VaultInfo {
     pub is_legacy_default: bool,
     pub can_migrate_to_app_dir: bool,
     pub app_dir_path: Option<String>,
+    pub cloud_sync_warning: Option<String>,
     pub file_count: u64,
     pub total_bytes: u64,
 }
@@ -99,6 +100,72 @@ fn is_protected_system_path(path: &Path) -> bool {
         || lower.contains("\\program files (x86)\\")
         || lower.ends_with("\\program files (x86)")
         || lower.contains("\\windows\\")
+}
+
+fn normalize_path_for_prefix_match(path: &Path) -> String {
+    let mut s = path
+        .to_string_lossy()
+        .trim()
+        .replace('/', "\\")
+        .to_ascii_lowercase();
+    while s.len() > 3 && s.ends_with('\\') {
+        s.pop();
+    }
+    s
+}
+
+fn is_same_or_under_dir(path: &Path, root: &Path) -> bool {
+    let p = normalize_path_for_prefix_match(path);
+    let r = normalize_path_for_prefix_match(root);
+    if r.is_empty() {
+        return false;
+    }
+    p == r || p.starts_with(&format!("{r}\\"))
+}
+
+/// Detects whether a local storage directory resides inside a desktop cloud-sync folder
+/// (OneDrive, iCloud Drive, Dropbox, Google Drive, Nutstore, etc.). Placing an active
+/// SQLite WAL database (`xingyuenote.db-shm` / `-wal`) inside a cloud-sync folder causes
+/// persistent file-lock sync failures and risks multi-device database corruption.
+pub fn detect_cloud_sync_provider(path: &Path) -> Option<&'static str> {
+    for env_key in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
+        if let Ok(val) = std::env::var(env_key) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() && is_same_or_under_dir(path, Path::new(trimmed)) {
+                return Some("OneDrive");
+            }
+        }
+    }
+
+    for comp in path.components() {
+        let seg = comp.as_os_str().to_string_lossy();
+        let lower = seg.trim().to_ascii_lowercase();
+        if lower == "onedrive" || lower.starts_with("onedrive -") || lower.starts_with("onedrive_") {
+            return Some("OneDrive");
+        }
+        if lower == "iclouddrive" || lower == "icloud drive" {
+            return Some("iCloud Drive");
+        }
+        if lower == "dropbox" || lower.starts_with("dropbox (") {
+            return Some("Dropbox");
+        }
+        if lower == "google drive" || lower == "my drive" || seg.trim() == "我的云端硬盘" {
+            return Some("Google Drive");
+        }
+        if lower == "nutstore" || lower == "nutstore files" || seg.trim() == "坚果云" || seg.trim() == "我的坚果云" {
+            return Some("坚果云");
+        }
+        if lower == "baidunetdisk" || seg.trim() == "百度网盘" {
+            return Some("百度网盘");
+        }
+    }
+    None
+}
+
+fn cloud_sync_dir_error(provider: &str) -> String {
+    format!(
+        "检测到目录位于 {provider} 网盘同步文件夹内。本机 SQLite 数据库（WAL 模式）放在网盘目录会导致 .db-shm 文件被长期占用无法同步，甚至引发多端覆盖损坏。请将本机数据库保存在普通本地目录，并前往「设置 → 笔记同步 → OneDrive 本地目录」绑定网盘同步路径。"
+    )
 }
 
 fn dir_has_vault_data(data_root: &Path) -> bool {
@@ -477,6 +544,7 @@ pub fn vault_get_info(app: AppHandle) -> Result<VaultInfo, String> {
             .map(|(_, writable)| *writable)
             .unwrap_or(false);
     let app_dir_path = app_candidate.map(|(p, _)| p.to_string_lossy().to_string());
+    let cloud_sync_warning = detect_cloud_sync_provider(&data_root).map(cloud_sync_dir_error);
 
     Ok(VaultInfo {
         root_dir: root.to_string_lossy().to_string(),
@@ -485,6 +553,7 @@ pub fn vault_get_info(app: AppHandle) -> Result<VaultInfo, String> {
         is_legacy_default,
         can_migrate_to_app_dir,
         app_dir_path,
+        cloud_sync_warning,
         file_count,
         total_bytes,
     })
@@ -533,6 +602,9 @@ pub fn vault_set_data_dir(app: AppHandle, new_dir: Option<String>, migrate: Opti
             let candidate = PathBuf::from(dir_str);
             if !candidate.is_absolute() {
                 return Err("数据保存位置必须是绝对路径".to_string());
+            }
+            if let Some(provider) = detect_cloud_sync_provider(&candidate) {
+                return Err(cloud_sync_dir_error(provider));
             }
             fs::create_dir_all(&candidate).map_err(|e| format!("无法创建目标目录：{e}"))?;
             let probe = candidate.join(format!(".mynote-probe-{}.tmp", std::process::id()));

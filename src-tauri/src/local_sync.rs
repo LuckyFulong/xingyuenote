@@ -362,6 +362,50 @@ pub fn local_sync_write_text(
     Ok(etag)
 }
 
+/// Returns true when `path` is a Windows cloud placeholder (e.g. OneDrive Files On-Demand)
+/// whose data has not been hydrated locally. Hard-linking a placeholder would copy the
+/// reparse point rather than guaranteeing a durable local file, so callers should fall back
+/// to `std::fs::read` (which triggers transparent hydration) + atomic write.
+fn is_cloud_placeholder_file(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+        const FILE_ATTRIBUTE_OFFLINE: u32 = 0x0000_1000;
+        const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x0004_0000;
+        const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+        let attrs = meta.file_attributes();
+        (attrs
+            & (FILE_ATTRIBUTE_REPARSE_POINT
+                | FILE_ATTRIBUTE_OFFLINE
+                | FILE_ATTRIBUTE_RECALL_ON_OPEN
+                | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS))
+            != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+/// Zero-copy NTFS/POSIX hard link for immutable content-addressed (SHA-256) attachments
+/// when the local vault and OneDrive sync folder live on the same volume.
+/// Falls back to `None` on cross-volume paths, cloud placeholders, or unsupported filesystems.
+fn try_hard_link_immutable(source: &Path, target: &Path) -> Option<u64> {
+    let meta = std::fs::metadata(source).ok()?;
+    if !meta.is_file() || meta.len() == 0 || is_cloud_placeholder_file(&meta) {
+        return None;
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).ok()?;
+    }
+    match std::fs::hard_link(source, target) {
+        Ok(()) => Some(meta.len()),
+        Err(_) => None,
+    }
+}
+
 #[tauri::command]
 pub fn local_sync_put_vault_file(
     app: AppHandle,
@@ -380,6 +424,9 @@ pub fn local_sync_put_vault_file(
         if len > 0 {
             return Ok(LocalSyncVaultTransferResult { ok: true, bytes: len });
         }
+    }
+    if let Some(bytes) = try_hard_link_immutable(&source, &target) {
+        return Ok(LocalSyncVaultTransferResult { ok: true, bytes });
     }
     let bytes = std::fs::read(&source).map_err(|e| format!("读取本地附件失败：{e}"))?;
     atomic_write_bytes(&target, &bytes)?;
@@ -407,6 +454,9 @@ pub fn local_sync_get_vault_file(
         if len > 0 {
             return Ok(LocalSyncVaultTransferResult { ok: true, bytes: len });
         }
+    }
+    if let Some(bytes) = try_hard_link_immutable(&source, &target) {
+        return Ok(LocalSyncVaultTransferResult { ok: true, bytes });
     }
     let bytes = std::fs::read(&source).map_err(|e| format!("读取同步目录附件失败：{e}"))?;
     atomic_write_bytes(&target, &bytes)?;
