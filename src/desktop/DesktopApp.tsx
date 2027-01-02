@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import { isTauriRuntime, tauriInvoke } from '../platform';
 import { TitleBar } from './navigation/TitleBar';
 import { NotebookPicker } from './navigation/NotebookPicker';
+import { NotebookTreePanel } from './navigation/NotebookTreePanel';
 import { SectionTabs } from './navigation/SectionTabs';
 import { PagesPanel } from './navigation/PagesPanel';
 import { NotebookMindmapPane } from './navigation/NotebookMindmapPane';
@@ -59,8 +60,11 @@ export default function DesktopApp() {
   const splitPageId = useStore((s) => s.splitPageId);
   const toggleTodos = useStore((s) => s.toggleTodos);
   const toggleCalendar = useStore((s) => s.toggleCalendar);
+  const currentNotebookName = useStore((s) => s.notebooks.find((n) => n.id === s.currentNotebookId)?.name ?? '');
+  const currentSectionName = useStore((s) => s.sections.find((x) => x.id === s.currentSectionId)?.name ?? '');
   const uiPrefs = useUiPreferences();
   const focusWritingMode = uiPrefs.focusWritingMode;
+  const isSidebarLayout = uiPrefs.navigationLayout === 'sidebar';
 
   const [docked, setDocked] = useState(false);
   const [dockSide, setDockSide] = useState<'left' | 'right'>(() => {
@@ -116,7 +120,7 @@ export default function DesktopApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [demoMode, focusWritingMode]);
 
-  const hasDrawerPanels = pagePanelOpen;
+  const hasDrawerPanels = pagePanelOpen || (isSidebarLayout && railOpen);
   const rightInspectorOpen = searchOpen || tagSummaryOpen || todosOpen || aiPanelOpen || calendarOpen;
   const { widths, resizing, startResize } = usePanelWidths();
 
@@ -145,7 +149,7 @@ export default function DesktopApp() {
 
   return (
     <div
-      className={`app-shell ${demoMode ? 'is-demo' : ''} ${readMode ? 'is-read-mode' : ''} ${rightInspectorOpen && !isNarrow ? 'has-right-inspector' : ''} ${docked ? 'is-docked' : ''}`}
+      className={`app-shell ${demoMode ? 'is-demo' : ''} ${readMode ? 'is-read-mode' : ''} ${rightInspectorOpen && !isNarrow ? 'has-right-inspector' : ''} ${docked ? 'is-docked' : ''} ${isSidebarLayout && railOpen ? 'is-three-column' : ''}`}
       ref={shellRef}
       style={{
         '--sections-panel-width': `${widths.sections}px`,
@@ -178,8 +182,8 @@ export default function DesktopApp() {
             <Ribbon docked={docked} onToggleDock={() => { void applyDock(!docked); }} />
           </div>
         )}
-        {!focusWritingMode && (
-          <div className="notebook-navigation">
+        {!focusWritingMode && (!isSidebarLayout || isNarrow) && (
+          <div className={`notebook-navigation ${isSidebarLayout ? 'is-sidebar-mobile' : ''}`}>
             {hasDrawerPanels && (
               <button
                 className="mobile-navigation-toggle"
@@ -193,8 +197,16 @@ export default function DesktopApp() {
                 <FluentIcon icon={mobileNavigationOpen ? Dismiss24Regular : Navigation24Regular} size={18} />
               </button>
             )}
-            {railOpen && <NotebookPicker />}
-            <SectionTabs />
+            {isSidebarLayout ? (
+              <span className="sidebar-mobile-breadcrumb">
+                {currentNotebookName}{currentSectionName ? ` / ${currentSectionName}` : ''}
+              </span>
+            ) : (
+              <>
+                {railOpen && <NotebookPicker />}
+                <SectionTabs />
+              </>
+            )}
           </div>
         )}
       </div>
@@ -232,6 +244,23 @@ export default function DesktopApp() {
             }
           }}
         >
+          {isSidebarLayout && railOpen && !trashOpen && (
+            <>
+              <NotebookTreePanel />
+              {!isNarrow && (
+                <div
+                  className={`panel-resizer ${resizing === 'sections' ? 'is-active' : ''}`}
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="调节笔记本栏宽度"
+                  onPointerDown={(event) => {
+                    event.preventDefault();
+                    startResize('sections', event.clientX);
+                  }}
+                />
+              )}
+            </>
+          )}
           {(pagePanelOpen || trashOpen) && (
             <>
               {trashOpen ? <TrashSidebarPanel /> : <PagesPanel />}

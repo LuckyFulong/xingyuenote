@@ -194,7 +194,7 @@ export function OcrSettingsSection() {
         <div className="settings-list-card">
           <div className="settings-row-item is-stacked">
             <div className="settings-row-info">
-              <div className="settings-row-title">识别引擎选择</div>
+              <div className="settings-row-title">识别引擎</div>
               <div className="settings-row-desc">
                 {ENGINE_OPTIONS.find((o) => o.value === cfg.engine)?.desc}
               </div>
@@ -214,7 +214,6 @@ export function OcrSettingsSection() {
           <div className="settings-row-item">
             <div className="settings-row-info">
               <div className="settings-row-title">图片粘贴后后台自动离线识别</div>
-              <div className="settings-row-desc">插入或粘贴图片后自动提取文字与位置坐标，便于后续全文检索与图内高亮</div>
             </div>
             <div className="settings-row-control">
               <button
@@ -233,8 +232,7 @@ export function OcrSettingsSection() {
 
           <div className="settings-row-item">
             <div className="settings-row-info">
-              <div className="settings-row-title">本地离线识别失败时允许回退视觉 AI 模型</div>
-              <div className="settings-row-desc">仅在本地引擎报错或无法提取时，尝试调用已在「AI 助手」中配置的视觉模型</div>
+              <div className="settings-row-title">本地识别失败时回退视觉 AI 模型</div>
             </div>
             <div className="settings-row-control">
               <button
@@ -244,7 +242,7 @@ export function OcrSettingsSection() {
                 role="switch"
                 aria-pressed={cfg.allowAiFallback}
                 aria-checked={cfg.allowAiFallback}
-                aria-label="本地离线识别失败时允许回退视觉 AI 模型"
+                aria-label="本地识别失败时回退视觉 AI 模型"
               >
                 <span className="switch-knob" />
               </button>
@@ -259,15 +257,15 @@ export function OcrSettingsSection() {
             <h3 className="settings-section-overline">高精度离线识别包</h3>
             <span className={`settings-status-badge ${rapidStatus?.installed ? '' : 'is-muted'}`}>
               {rapidStatus?.installed
-                ? `● 已安装（${formatBytes(rapidStatus.sizeBytes)}）`
-                : '○ 未安装（当前使用系统识别）'}
+                ? `已安装（${formatBytes(rapidStatus.sizeBytes)}）`
+                : '未安装'}
             </span>
           </div>
           <div className="settings-card">
             <div className="settings-row-info">
-              <div className="settings-row-title">RapidOCR 高精度离线包（PaddleOCR 开源免费）</div>
+              <div className="settings-row-title">RapidOCR 离线包（PaddleOCR）</div>
               <div className="settings-row-desc">
-                下载开源的 <strong>RapidOCR-json</strong>（Windows 离线版）解压后，将其文件夹放入离线包目录，或直接粘贴解压路径点击导入即可永久离线使用。
+                下载开源 RapidOCR-json（Windows 离线版）解压后，放入离线包目录或粘贴路径导入即可离线使用。
               </div>
             </div>
 
@@ -353,12 +351,9 @@ export function OcrSettingsSection() {
             </span>
           </div>
           <div className="settings-card">
-            <div className="settings-row-info">
-              <div className="settings-row-title">批量识别 / 重新识别图片</div>
-              <div className="settings-row-desc">
-                切换高精度引擎或为旧图片补齐「图内搜索高亮定位坐标」时，可按笔记本或分区批量刷新。
-              </div>
-            </div>
+            <p className="setting-note" style={{ margin: 0 }}>
+              切换引擎或为旧图片补齐「图内搜索高亮坐标」时，可按笔记本或分区批量重扫。
+            </p>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)' }}>

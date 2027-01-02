@@ -77,7 +77,15 @@ export function Canvas() {
   const addLinkBlock = useStore((s) => s.addLinkBlock);
   const renamePage = useStore((s) => s.renamePage);
   const flashBlockId = useStore((s) => s.flashBlockId);
+  const flashAssetId = useStore((s) => s.flashAssetId);
   const clearFlash = useStore((s) => s.clearFlash);
+  const [locateImgOverlay, setLocateImgOverlay] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    key: string;
+  } | null>(null);
   const paper = useStore((s) => s.paper);
   const zoom = useStore((s) => s.zoom);
   const setZoom = useStore((s) => s.setZoom);
@@ -614,27 +622,129 @@ export function Canvas() {
     }
   }, [pageId]);
 
-  /* Jump to (and briefly outline) a block located through search. */
+  /* Jump to (and briefly highlight) a block or specific image located through search or gallery. */
   useEffect(() => {
-    if (!flashBlockId) return;
-    const target = surfaceRef.current?.querySelector<HTMLElement>(
-      `[data-block-id="${flashBlockId}"]`,
-    );
-    if (!target) {
-      clearFlash();
+    if (!flashBlockId) {
+      setLocateImgOverlay(null);
       return;
     }
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    const blockEl = surface.querySelector<HTMLElement>(
+      `[data-block-id="${CSS.escape(flashBlockId)}"]`,
+    );
+    if (!blockEl) {
+      // Block may still be mounting right after closing Gallery or switching pages.
+      const existsOnPage = useStore.getState().blocks.some(
+        (b) => b.id === flashBlockId && b.pageId === pageId,
+      );
+      if (!existsOnPage) clearFlash();
+      return;
+    }
+
+    if (flashAssetId) {
+      const findTargetEl = (): HTMLElement => {
+        const matchedImg = blockEl.querySelector<HTMLImageElement>(
+          `img[data-asset-id="${CSS.escape(flashAssetId)}"]`,
+        );
+        if (matchedImg) {
+          const viewport = matchedImg.closest<HTMLElement>('.image-viewport');
+          return viewport ?? matchedImg;
+        }
+        return blockEl.querySelector<HTMLElement>('.image-viewport')
+          ?? blockEl.querySelector<HTMLElement>('img')
+          ?? blockEl;
+      };
+
+      let userScrolled = false;
+      const scrollHost = scrollRef.current;
+      const onUserScrollIntent = () => { userScrolled = true; };
+      scrollHost?.addEventListener('wheel', onUserScrollIntent, { passive: true });
+      scrollHost?.addEventListener('pointerdown', onUserScrollIntent, { passive: true });
+
+      let rafId: number | null = null;
+      let didInitialSmoothScroll = false;
+      const startedAt = performance.now();
+
+      const syncLocateTarget = (allowRescroll: boolean) => {
+        const currentSurface = surfaceRef.current;
+        if (!currentSurface) return;
+        const el = findTargetEl();
+        const sRect = currentSurface.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const scale = zoom || 1;
+        if (r.width > 2 && r.height > 2) {
+          setLocateImgOverlay({
+            left: (r.left - sRect.left) / scale,
+            top: (r.top - sRect.top) / scale,
+            width: r.width / scale,
+            height: r.height / scale,
+            key: `${flashBlockId}:${flashAssetId}`,
+          });
+        }
+        if (allowRescroll && !userScrolled) {
+          if (!didInitialSmoothScroll) {
+            didInitialSmoothScroll = true;
+            el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+          } else if (performance.now() - startedAt < 1400 && scrollHost) {
+            const hostRect = scrollHost.getBoundingClientRect();
+            const outOfCenterBand = r.top < hostRect.top + 32 || r.bottom > hostRect.bottom - 32;
+            if (outOfCenterBand) {
+              el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' });
+            }
+          }
+        }
+      };
+
+      const scheduleSync = (allowRescroll: boolean) => {
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          syncLocateTarget(allowRescroll);
+        });
+      };
+
+      scheduleSync(true);
+      // Re-check after async blob URLs resolve and expand layout heights.
+      const retryTimers = [140, 380, 760].map((ms) => window.setTimeout(() => scheduleSync(true), ms));
+      const onImgLoad = (event: Event) => {
+        if (event.target instanceof HTMLImageElement) scheduleSync(true);
+      };
+      surface.addEventListener('load', onImgLoad, true);
+      const observer = typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => scheduleSync(true))
+        : null;
+      observer?.observe(blockEl);
+      const initialTarget = findTargetEl();
+      if (initialTarget !== blockEl) observer?.observe(initialTarget);
+
+      const clearTimer = window.setTimeout(() => {
+        setLocateImgOverlay(null);
+        clearFlash();
+      }, 2800);
+
+      return () => {
+        window.clearTimeout(clearTimer);
+        retryTimers.forEach((t) => window.clearTimeout(t));
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+        observer?.disconnect();
+        surface.removeEventListener('load', onImgLoad, true);
+        scrollHost?.removeEventListener('wheel', onUserScrollIntent);
+        scrollHost?.removeEventListener('pointerdown', onUserScrollIntent);
+      };
+    }
+
     const s = useStore.getState();
     if (!s.searchOpen || !s.searchQuery.trim()) {
-      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      blockEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
-    target.classList.add('is-flash');
+    blockEl.classList.add('is-flash');
     const timer = setTimeout(() => {
-      target.classList.remove('is-flash');
+      blockEl.classList.remove('is-flash');
       clearFlash();
     }, 1800);
     return () => clearTimeout(timer);
-  }, [flashBlockId, clearFlash]);
+  }, [flashBlockId, flashAssetId, pageId, displayBlocks, zoom, clearFlash]);
 
   /* Re-measure OCR highlight boxes once async blob images finish loading or resizing. */
   useEffect(() => {
@@ -1980,7 +2090,7 @@ export function Canvas() {
             deleteSelection={deleteSelection}
           />
 
-          {inlineOcrOverlays.length > 0 && (
+          {(inlineOcrOverlays.length > 0 || locateImgOverlay) && (
             <div
               className="canvas-inline-ocr-layer"
               aria-hidden="true"
@@ -1999,6 +2109,19 @@ export function Canvas() {
                   }}
                 />
               ))}
+              {locateImgOverlay && (
+                <span
+                  key={locateImgOverlay.key}
+                  className="image-ocr-hit gallery-locate-img-hit"
+                  data-ocr-active="true"
+                  style={{
+                    left: locateImgOverlay.left,
+                    top: locateImgOverlay.top,
+                    width: locateImgOverlay.width,
+                    height: locateImgOverlay.height,
+                  }}
+                />
+              )}
             </div>
           )}
 

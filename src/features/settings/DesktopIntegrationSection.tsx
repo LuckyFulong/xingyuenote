@@ -197,41 +197,30 @@ export function DesktopIntegrationSection() {
         <h3>
           <FluentIcon icon={Globe24Regular} size={15} /> 网页剪辑浏览器插件
         </h3>
-        <p className="setting-note">
-          配合 Chrome / Edge 浏览器扩展「星月网页剪辑（XingYue Web Clipper）」使用，可将网页正文、划词选区、DOM 模块、区域截图、分页高清整页截图或书签直接保存到笔记本。
-        </p>
         <div className="setting-row">
-          <span>自动开启本地剪辑接收服务</span>
+          <span>本地剪辑接收服务</span>
           <button
             className={`switch ${clipperStatus?.enabled ? 'is-on' : ''}`}
             onClick={() => { void toggleClipperServer(); }}
             role="switch"
             aria-pressed={Boolean(clipperStatus?.enabled)}
             aria-checked={Boolean(clipperStatus?.enabled)}
-            aria-label="自动开启本地剪辑接收服务"
+            aria-label="本地剪辑接收服务"
             disabled={clipperBusy || !clipperStatus}
           >
             <span className="switch-knob" />
           </button>
         </div>
         <p className="setting-note" role="status">
-          服务状态：{clipperSummary}
+          {clipperSummary}
         </p>
-        {extInfo?.available ? (
+        {extInfo?.available && (
           <>
+            <div className="settings-vault-path">{extInfo.path}</div>
             <p className="setting-note">
-              本应用已内置最新浏览器插件{extInfo.version ? `（v${extInfo.version}）` : ''}，无需单独下载解压，且会随桌面端更新自动同步到固定目录：
-              <br />
-              <code style={{ userSelect: 'all', wordBreak: 'break-all' }}>{extInfo.path}</code>
-            </p>
-            <p className="setting-note">
-              3 步完成浏览器安装：① 在 Edge / Chrome 地址栏打开 <code>edge://extensions</code> 或 <code>chrome://extensions</code>；② 开启右上角「开发人员模式」；③ 点击「加载解压缩的扩展」，选择下方打开的文件夹（或直接粘贴已复制的路径）即可自动连接本机。
+              在 <code>edge://extensions</code> 或 <code>chrome://extensions</code> 开启「开发人员模式」，加载此目录即可安装{extInfo.version ? `（v${extInfo.version}）` : ''}。
             </p>
           </>
-        ) : (
-          <p className="setting-note">
-            安装方式：在 Edge / Chrome 扩展管理页（<code>edge://extensions</code> 或 <code>chrome://extensions</code>）开启「开发人员模式」，点击「加载解压缩的扩展」并选择官方发布的浏览器扩展文件夹即可自动连接本机。
-          </p>
         )}
         <div className="button-row">
           {extInfo?.available && (
@@ -252,26 +241,25 @@ export function DesktopIntegrationSection() {
 
       <section className="setting-section">
         <h3>
-          <FluentIcon icon={ArrowSync24Regular} size={15} /> 桌面集成（Windows 桌面版）
+          <FluentIcon icon={ArrowSync24Regular} size={15} /> 桌面集成与更新
         </h3>
-        <p className="setting-note">
-          关闭窗口后应用会留在系统托盘；托盘菜单可显示主窗口、新建快速笔记或退出。
-          按 <kbd>{shortcut}</kbd> 可随时唤起并新建快速笔记；双击 .md / .markdown / .txt
-          文件时会用本应用打开并导入为新页面。
-        </p>
         <div className="setting-row">
-          <span>开机静默自启（后台启动到系统托盘）</span>
+          <span>开机静默自启（最小化到系统托盘）</span>
           <button
             className={`switch ${autostart ? 'is-on' : ''}`}
             onClick={() => { void toggleAutostart(); }}
             role="switch"
             aria-pressed={Boolean(autostart)}
             aria-checked={Boolean(autostart)}
-            aria-label="开机静默自启（后台启动到系统托盘）"
+            aria-label="开机静默自启（最小化到系统托盘）"
             disabled={autostartBusy || autostart === null}
           >
             <span className="switch-knob" />
           </button>
+        </div>
+        <div className="setting-row">
+          <span>全局速记快捷键</span>
+          <kbd>{shortcut}</kbd>
         </div>
         <div className="button-row">
           <button className="btn" disabled={updateBusy} onClick={() => { void checkUpdates(); }}>
@@ -282,7 +270,7 @@ export function DesktopIntegrationSection() {
           </button>
         </div>
         <p className="setting-note">
-          国内网络无法访问 GitHub 时，可点击「国内网盘下载」打开蓝奏云官方文件夹手动下载新版覆盖安装（提取码 <code>{DOMESTIC_DOWNLOAD_PASSCODE}</code>，点击自动复制），覆盖安装不会丢失本地笔记。
+          关闭窗口后常驻系统托盘，双击 <code>.md</code> / <code>.txt</code> 可直接导入为新页面；无法直连 GitHub 时可通过国内网盘覆盖安装（不丢失笔记）。
         </p>
         {updateStatus && <p className="setting-note" role="status">{updateStatus}</p>}
       </section>

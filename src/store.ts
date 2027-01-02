@@ -54,6 +54,7 @@ export const useStore = create<EditorState>()((set, get) => ({
   highlightColor: readHighlightColor(),
   focusBlockId: null,
   flashBlockId: null,
+  flashAssetId: null,
   selection: [],
   dragOrigins: null,
   undoStack: [],

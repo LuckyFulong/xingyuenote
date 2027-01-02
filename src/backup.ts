@@ -4,6 +4,7 @@ import type { PageRevision } from './pageRevisions';
 import type { PageTemplate, TemplateBlockBlueprint } from './pageTemplates';
 import { isSemanticTag } from './semanticTags.ts';
 import { safeRandomId, sha256BlobHex } from './cryptoHash.ts';
+import { isAllowedCustomAppUrl } from './editor.ts';
 
 const fail: (message: string) => never = (message) => { throw new Error(`备份无效：${message}`); };
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -69,7 +70,7 @@ function validateHtml(
       if (name === 'data-outline-collapsed' && value !== 'true') fail('大纲折叠属性无效');
       if (name === 'contenteditable' && !(el.getAttribute('contenteditable') === 'false' && (el.matches('span.semantic-tag[data-semantic-tag]') || el.matches('span.inline-equation[data-latex]') || el.matches('span.todo[data-checked]') || el.matches('span.inline-attachment[data-asset-id]')))) fail('HTML 包含不安全属性');
       if (name === 'style' && /(?:url|expression|@import|behavior|-moz-binding|\\)/i.test(value)) fail('HTML 包含不安全样式');
-      if (name === 'href' && !/^(?:https?:|mailto:|file:\/\/|#[a-z0-9_-]*)/i.test(value)) fail('HTML 包含不安全链接');
+      if (name === 'href' && !/^(?:https?:|mailto:|file:\/\/|#[a-z0-9_-]*)/i.test(value) && !isAllowedCustomAppUrl(value)) fail('HTML 包含不安全链接');
       if (name === 'src') {
         if (el.tagName !== 'IMG' || !el.hasAttribute('data-asset-id') || !/^(?:blob:|data:image\/[a-z0-9.+-]+;base64,)/i.test(value)) fail('HTML 包含外链或不安全图片');
       }

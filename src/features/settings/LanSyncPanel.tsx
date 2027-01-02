@@ -628,7 +628,7 @@ export function LanSyncPanel({ syncBusy = false, onConfigChange }: LanSyncPanelP
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <p className="setting-note" style={{ margin: 0 }}>
-          不用网盘，和手机/平板连在同一个 Wi-Fi 下直接加密同步笔记。配对通道平时默认关闭，仅已绑定设备可同步；新增设备扫码后通道自动关闭。
+          与手机/平板连在同一 Wi-Fi 下端到端加密直连，无需网盘。配对通道默认关闭，新设备扫码后自动关闭。
         </p>
 
         <div className="button-row" style={{ margin: 0, gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -688,31 +688,20 @@ export function LanSyncPanel({ syncBusy = false, onConfigChange }: LanSyncPanelP
             ) : (
               <div style={{ fontSize: 13, opacity: 0.8 }}>未检测到局域网地址，请确认电脑已连接 Wi-Fi</div>
             )}
-            <div className="setting-note" style={{ margin: 0, textAlign: 'center' }}>
-              端到端加密密钥随二维码直传，首次开启若防火墙弹窗请允许“专用网络”访问
-            </div>
           </div>
         )}
 
         {running && !pairingOpen && (
           <div
             style={{
-              padding: '10px 12px',
-              borderRadius: 10,
+              padding: '8px 12px',
+              borderRadius: 8,
               background: 'var(--panel-subtle, rgba(127,127,127,0.08))',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              flexWrap: 'wrap',
+              fontSize: 12.5,
+              color: 'var(--text-secondary)',
             }}
           >
-            <div style={{ fontSize: 13 }}>
-              <strong>配对通道已关闭</strong>
-              <span className="setting-note" style={{ marginLeft: 8 }}>
-                陌生设备无法接入，已配对设备可直接同步
-              </span>
-            </div>
+            配对通道已关闭 · 仅已配对设备可同步
           </div>
         )}
 
@@ -736,7 +725,7 @@ export function LanSyncPanel({ syncBusy = false, onConfigChange }: LanSyncPanelP
           </div>
           {pairedDevices.length === 0 ? (
             <div className="setting-note" style={{ margin: 0 }}>
-              暂无已配对设备。开启局域网直连后点击“添加新设备（扫码）”绑定手机或平板。
+              暂无已配对设备
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -781,7 +770,7 @@ export function LanSyncPanel({ syncBusy = false, onConfigChange }: LanSyncPanelP
             disabled={hostBusy}
             onChange={(e) => void handleKeepAlive(e.target.checked)}
           />
-          保持开启（仅建议在信任的家庭 Wi-Fi 下勾选）
+          保持服务常驻开启
         </label>
 
         {running && pairingOpen && (
@@ -855,9 +844,6 @@ export function LanSyncPanel({ syncBusy = false, onConfigChange }: LanSyncPanelP
               {clientCfg.syncKey ? '已启用端到端加密' : '未启用加密（重新扫码可升级）'}
             </span>
           </div>
-          <p className="setting-note" style={{ margin: 0 }}>
-            确保电脑和手机连在同一个 Wi-Fi 下，且电脑已打开“局域网直连”。编辑停笔约 {Math.round(loadAutoSyncConfig().idleDebounceMs / 1000)} 秒自动同步，也可以随时点击下方按钮立即同步。
-          </p>
           <div className="button-row lan-sync-actions" style={{ margin: 0, gap: 6 }}>
             <button type="button" className="btn" disabled={syncBusy || pairing} onClick={() => { void handleStartScan(); }}>
               重新扫码

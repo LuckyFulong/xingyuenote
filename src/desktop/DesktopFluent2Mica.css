@@ -1232,6 +1232,24 @@
   }
 }
 
+/* 13"/14" laptops (1280px–1366px CSS logical width): keep all Ribbon View/Home buttons fully visible without clipping */
+@container ribbon (max-width: 1340px) {
+  .ribbon-body-wrap {
+    padding: 0 8px;
+  }
+
+  .ribbon-group {
+    padding-right: 6px;
+    margin-right: 4px;
+  }
+
+  .ribbon-tile--keep-label {
+    padding: 0 6px;
+    gap: 3px;
+    font-size: 12px;
+  }
+}
+
 @container ribbon (max-width: 1120px) {
   .ribbon-body-wrap {
     padding: 0 4px;

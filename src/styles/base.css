@@ -7732,25 +7732,61 @@ body.has-format-painter .cell-editable {
 
 @keyframes galleryLocateImgPulse {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 62%, transparent);
-    outline: 2.5px solid var(--accent);
-    outline-offset: 3px;
+    opacity: 0;
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.95), 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
   }
-  45% {
-    box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 18%, transparent);
-    outline: 2.5px solid var(--accent);
-    outline-offset: 4px;
+  12% {
+    opacity: 1;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.95), 0 0 0 6px color-mix(in srgb, var(--accent) 44%, transparent);
+  }
+  22% {
+    opacity: 1;
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 0 0 4px color-mix(in srgb, var(--accent) 36%, transparent);
+  }
+  76% {
+    opacity: 1;
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 0 0 4px color-mix(in srgb, var(--accent) 36%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 0 transparent;
-    outline: 2.5px solid transparent;
-    outline-offset: 4px;
+    opacity: 0;
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0), 0 0 0 4px transparent;
   }
 }
 
-.gallery-locate-img-hit {
+@keyframes galleryLocateImgPulseDark {
+  0% {
+    opacity: 0;
+    box-shadow: 0 0 0 0 rgba(15, 23, 42, 0.9), 0 0 0 0 color-mix(in srgb, var(--accent) 58%, transparent);
+  }
+  12% {
+    opacity: 1;
+    box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.9), 0 0 0 6px color-mix(in srgb, var(--accent) 48%, transparent);
+  }
+  22% {
+    opacity: 1;
+    box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.85), 0 0 0 4px color-mix(in srgb, var(--accent) 44%, transparent);
+  }
+  76% {
+    opacity: 1;
+    box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.85), 0 0 0 4px color-mix(in srgb, var(--accent) 44%, transparent);
+  }
+  100% {
+    opacity: 0;
+    box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0), 0 0 0 4px transparent;
+  }
+}
+
+.image-ocr-hit.gallery-locate-img-hit[data-ocr-active='true'] {
   border-radius: 6px;
-  animation: galleryLocateImgPulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border: 2px solid var(--accent-ink);
+  animation: galleryLocateImgPulse 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+:root[data-theme='dark'] .image-ocr-hit.gallery-locate-img-hit[data-ocr-active='true'] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent);
+  animation: galleryLocateImgPulseDark 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .gallery-workspace-loading {

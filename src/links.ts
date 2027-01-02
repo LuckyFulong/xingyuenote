@@ -1,4 +1,4 @@
-import { buildInternalLinkHref, escapeHtml, parseInternalLinkHref, safeLinkHref, type ParsedInternalLink } from './editor.ts';
+import { buildInternalLinkHref, escapeHtml, isAllowedCustomAppUrl, parseInternalLinkHref, safeLinkHref, type ParsedInternalLink } from './editor.ts';
 import type { Block } from './types';
 
 export { buildInternalLinkHref, parseInternalLinkHref, type ParsedInternalLink };
@@ -107,7 +107,9 @@ export function makeExternalLink(url: string, text: string): string | null {
   const href = /^[a-z][a-z0-9+.-]*:/i.test(address) && !/^[^/:]+:\d+(?:[/?#]|$)/.test(address) ? address : `https://${address}`;
   try {
     const parsed = new URL(href);
-    if (!['https:', 'http:', 'mailto:', 'file:'].includes(parsed.protocol)) return null;
+    if (!['https:', 'http:', 'mailto:', 'file:'].includes(parsed.protocol) && !isAllowedCustomAppUrl(href)) {
+      return null;
+    }
   } catch {
     return null;
   }

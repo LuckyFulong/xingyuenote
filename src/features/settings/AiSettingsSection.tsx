@@ -257,9 +257,9 @@ export function AiSettingsSection() {
 
   return (
     <section className="setting-section">
-      <h3>AI 助手（BYOK）</h3>
+      <h3>模型配置</h3>
       <p className="setting-note">
-        支持兼容 OpenAI 协议的模型（DeepSeek、通义千问、OpenAI 或本地 Ollama）。API Key 仅保存在本机隔离存储中，<strong>不会进入备份导出或云同步</strong>；未解锁的加密页面与分节不会被 AI 检索或读取。
+        支持 OpenAI 兼容接口（DeepSeek、通义千问、OpenAI 或本地 Ollama）。API Key 仅存本机，不进入备份或同步；未解锁的加密页面不会被 AI 读取。
       </p>
 
       <div className="setting-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
@@ -561,10 +561,6 @@ export function AiSettingsSection() {
               </label>
             </div>
           )}
-
-          <p className="setting-note" style={{ margin: 0, fontSize: 12 }}>
-            开启后，OpenAI / DeepSeek / 兼容接口会自动透传 <code>reasoning_effort</code>，通义千问透传 <code>enable_thinking</code> 与思考预算；若模型返回思考过程，回答上方会折叠展示。
-          </p>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -596,33 +592,17 @@ export function AiSettingsSection() {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <div>
-              <h4 style={{ margin: 0, fontSize: 14, fontWeight: 620 }}>本地 MCP 通道（外部 AI 工具接入）</h4>
-              <p className="setting-note" style={{ margin: '4px 0 0', fontSize: 12 }}>
-                开启后，Antigravity、Cursor、Cherry Studio、VS Code 等支持 Streamable HTTP MCP 的外部 AI 工具可直接检索、阅读并整理你的星月笔记（仅本机 <code>127.0.0.1</code> 可访问，需 Bearer Token 鉴权）。
-              </p>
-            </div>
-            <span
-              style={{
-                fontSize: 12,
-                padding: '3px 9px',
-                borderRadius: 999,
-                background: mcpStatus?.running ? 'color-mix(in srgb, #107c10 14%, transparent)' : 'var(--hover)',
-                color: mcpStatus?.running ? '#107c10' : 'var(--text-secondary)',
-                fontWeight: 600,
-              }}
-            >
+            <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 600 }}>本地 MCP 服务</h4>
+            <span className={`settings-status-badge ${mcpStatus?.running ? '' : 'is-muted'}`}>
               {mcpStatus?.running ? `运行中 · 端口 ${mcpStatus.port}` : '已关闭'}
             </span>
           </div>
+          <p className="setting-note" style={{ margin: 0 }}>
+            供 Cursor、Cherry Studio、VS Code 等外部 AI 工具通过本机 <code>127.0.0.1</code> 检索笔记（需 Bearer Token 鉴权）。「允许写入」关闭时为纯只读，加密分区始终屏蔽且不提供永久删除。
+          </p>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 550 }}>启用本地 MCP 服务</div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                默认关闭；仅在桌面端运行时监听本机回环地址，关闭后立即停止端口监听
-              </div>
-            </div>
+            <div style={{ fontSize: 13, fontWeight: 500 }}>启用本地 MCP 服务</div>
             <button
               type="button"
               role="switch"
@@ -637,17 +617,12 @@ export function AiSettingsSection() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 550 }}>允许外部 AI 整理结构与新建笔记</div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                关闭时为「仅只读检索（5 个只读工具）」；开启后开放分节/页面重命名、排序、父子层级、打标、建页与追加（加密分区始终强制屏蔽，且绝不提供永久删除）
-              </div>
-            </div>
+            <div style={{ fontSize: 13, fontWeight: 500 }}>允许外部 AI 写入与整理结构</div>
             <button
               type="button"
               role="switch"
               aria-checked={Boolean(mcpStatus?.allowWrite)}
-              aria-label="允许外部 AI 整理结构与新建笔记"
+              aria-label="允许外部 AI 写入与整理结构"
               className={`switch ${mcpStatus?.allowWrite ? 'is-on' : ''}`}
               disabled={mcpBusy || !mcpStatus}
               onClick={() => void updateMcpConfig(Boolean(mcpStatus?.enabled), !mcpStatus?.allowWrite)}
@@ -713,11 +688,8 @@ export function AiSettingsSection() {
                     )
                   }
                 >
-                  一键复制 MCP 配置 JSON
+                  复制 MCP 配置 JSON
                 </button>
-                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  直接粘贴到 Antigravity / Cursor / Cherry Studio / VS Code 的 MCP 配置中即可连接
-                </span>
               </div>
             </div>
           )}

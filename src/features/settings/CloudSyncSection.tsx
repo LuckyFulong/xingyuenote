@@ -558,18 +558,15 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
               gap: 6,
             }}
           >
-            <div style={{ fontSize: 13.5, fontWeight: 600 }}>当前为「仅本机使用」模式（所有多端同步已彻底停止）</div>
+            <div style={{ fontSize: 13, fontWeight: 500 }}>当前仅在本机保存，已停止多端同步</div>
             <p className="setting-note" style={{ margin: 0 }}>
-              应用不会再读写网盘同步目录或发起任何网络/局域网同步；删除网盘中的历史同步文件夹不会影响本机笔记与附件。你可以在{desktopNative ? '左侧' : ''}「存储与备份」中管理本机数据库目录。
+              停止读写网盘同步目录及局域网同步；删除网盘中的历史同步文件夹不影响本机笔记与附件。
             </p>
             {desktopNative && vaultDataDir && (
               <p className="setting-note" style={{ margin: 0 }}>
-                当前本机笔记库目录：<code>{vaultDataDir}</code>
+                本机目录：<code>{vaultDataDir}</code>
               </p>
             )}
-            <p className="setting-note" style={{ margin: '2px 0 0' }}>
-              需要手机与电脑互传笔记时，请点击右上角「开启多端同步」，可选择<b>局域网直连</b>（无需网盘）或云盘通道。
-            </p>
           </div>
 
           {hasAnyPausedBinding && (
@@ -671,10 +668,6 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
         </div>
       ) : (
         <>
-          <p className="setting-note">
-            推荐使用「按页与资源哈希分片增量同步」：默认后台自动防抖同步（停笔 {Math.round(autoSync.idleDebounceMs / 1000)} 秒静默合并推送），多端修改不同页面自动无冲突合并。
-          </p>
-
           <div
             style={{
               marginBottom: 12,
@@ -689,7 +682,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
             }}
           >
             <span style={{ fontSize: 12.5, color: autoSyncState.phase === 'conflict' ? '#c42b1c' : 'var(--text-secondary)' }}>
-              ● {autoSyncPhaseLabel}
+              {autoSyncPhaseLabel}
             </span>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {(channel === 'onedrive' || (channel === 'webdav' && (webdav.syncMode ?? 'incremental') !== 'singlefile')) && (
@@ -798,7 +791,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
           </div>
           {(webdav.provider ?? 'webdav') === 'jianguoyun' && (
             <p className="setting-note" style={{ marginBottom: 8 }}>
-              坚果云填写提示：请登录坚果云网页版 →「账户信息」→「安全选项」→「第三方应用管理」添加应用，填入账号邮箱与生成的<b>应用专用密码</b>（勿用登录密码）。
+              坚果云请填入网页版「安全选项 → 第三方应用管理」生成的<b>应用专用密码</b>。
             </p>
           )}
           <div className="setting-row" style={{ marginBottom: 8 }}>
@@ -862,7 +855,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
                 checked={Boolean(webdav.rememberCredentials)}
                 onChange={(e) => setWebdav((c) => ({ ...c, rememberCredentials: e.target.checked }))}
               />
-              记住密码在本机（仅建议个人设备勾选）
+              在本机记住密码
             </label>
             {androidRelease && (
               <span className="setting-note" style={{ margin: 0 }}>
@@ -1009,9 +1002,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
       {channel === 'onedrive' && (
         <>
           <p className="setting-note" style={{ marginBottom: 8 }}>
-            使用你的免费个人或工作 OneDrive 应用专属目录（<code>应用 / XingYueNote</code>）通过 HTTPS 直连增量同步，不读写网盘其他文件。
-            {desktopNative && '（若电脑已安装 OneDrive 客户端，推荐使用「OneDrive 本地目录」；无客户端或手机端使用此直连通道，两者目录完全互通。）'}
-            {oneDrive.accessToken ? ` 当前已连接：${oneDrive.accountEmail || 'Microsoft 账号'}` : ' 当前未登录。'}
+            通过 HTTPS 直连个人或工作 OneDrive 专属目录（<code>应用 / XingYueNote</code>），不读写网盘其他文件，与桌面端「OneDrive 本地目录」互通。
+            {oneDrive.accessToken ? ` 已连接：${oneDrive.accountEmail || 'Microsoft 账号'}。` : ''}
           </p>
           <div className="button-row" style={{ marginTop: 4 }}>
             <button
@@ -1047,7 +1039,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
                   setOneDrive(updated);
                 }}
               />
-              在本机记住登录状态（仅建议在个人可信设备勾选；勾选后重启免重登，退出登录可随时清除）
+              在本机记住登录状态
             </label>
           </div>
         </>
@@ -1056,7 +1048,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
       {channel === 'localfolder' && (
         <>
           <p className="setting-note" style={{ marginBottom: 8 }}>
-            借助电脑自带的 OneDrive 客户端搬运笔记分片，无需在应用内登录微软账号。本机 SQLite 数据库仍保存在非网盘本地目录（彻底避免 <code>.db-shm</code> 占用冲突），该目录仅存放分片 JSON 与附件（同盘附件自动采用硬链接，不占双份空间；删除此目录不影响本机数据），手机端登录「OneDrive 账号直连」即可完全互通。
+            借助本机 OneDrive 客户端同步分片，无需在应用内登录微软账号。本机数据库仍留在非网盘目录（避免 <code>.db-shm</code> 冲突），同盘附件自动硬链接，与手机端「OneDrive 账号直连」互通。
           </p>
           {!desktopNative && (
             <p className="setting-note" style={{ marginBottom: 8, color: '#c42b1c' }}>
@@ -1190,8 +1182,8 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
           border: '1px solid var(--stroke)',
         }}
       >
-        <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-          高级同步策略（默认已自动优化）
+        <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 500, color: 'var(--text-secondary)' }}>
+          高级同步策略
         </summary>
         <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12.5 }}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
@@ -1200,7 +1192,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
               checked={autoSync.enabled}
               onChange={(e) => updateAutoSync({ enabled: e.target.checked })}
             />
-            <span>启用后台自动同步（推荐保持开启，关闭后仅在点击「立即同步」时触发）</span>
+            <span>启用后台自动同步</span>
           </label>
           {autoSync.enabled && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -1212,7 +1204,7 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
                   onChange={(e) => updateAutoSync({ idleDebounceMs: Number(e.target.value) })}
                 >
                   <option value={5000}>5 秒</option>
-                  <option value={8000}>8 秒（推荐）</option>
+                  <option value={8000}>8 秒（默认）</option>
                   <option value={12000}>12 秒</option>
                   <option value={30000}>30 秒</option>
                 </AppSelect>
@@ -1225,9 +1217,6 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
                 />
                 <span>切页或切出窗口时立即同步</span>
               </label>
-              <span className="setting-note" style={{ margin: 0 }}>
-                连续写作最长 {Math.round(autoSync.maxWaitMs / 1000)} 秒兜底同步一次，遇冲突自动暂停。
-              </span>
             </div>
           )}
           {!androidRelease && channel === 'webdav' && (
@@ -1282,9 +1271,9 @@ export function CloudSyncSection({ hideLan = false }: CloudSyncSectionProps = {}
         </div>
       )}
 
-      {(syncStatus || activeLastSyncAt) && (
+      {syncStatus && (
         <p className="setting-note" style={{ marginTop: 8 }}>
-          {syncStatus || `上次同步：${new Date(activeLastSyncAt!).toLocaleString('zh-CN')}`}
+          {syncStatus}
         </p>
       )}
 

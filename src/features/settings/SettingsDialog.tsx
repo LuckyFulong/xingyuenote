@@ -124,6 +124,13 @@ const SETTINGS_SEARCH_INDEX: SearchIndexEntry[] = [
     keywords: '主题色 配色 颜色 轮换 切换 accent color',
   },
   {
+    tab: 'appearance',
+    tabLabel: '外观与界面',
+    title: '导航布局（顶部两栏 / 侧边三栏）',
+    desc: '在顶部横向分节两栏与左侧笔记本树三栏之间切换',
+    keywords: '三栏 两栏 布局 侧边栏 笔记本树 layout sidebar topbar',
+  },
+  {
     tab: 'editor',
     tabLabel: '编辑器与排版',
     title: '默认正文排版（字体与字号）',
@@ -635,9 +642,6 @@ export function SettingsDialog() {
                   <>
                     <div className="settings-view-header">
                       <h1 className="settings-view-title">外观与界面</h1>
-                      <p className="settings-view-subtitle">
-                        定制星月笔记的主题风格、配色方案与界面入口，打造清爽专注的工作区。
-                      </p>
                     </div>
 
                     <div className="settings-section-block">
@@ -648,7 +652,6 @@ export function SettingsDialog() {
                         <div className="settings-row-item">
                           <div className="settings-row-info">
                             <div className="settings-row-title">主题模式</div>
-                            <div className="settings-row-desc">切换浅色或深色界面，或自动跟随操作系统外观</div>
                           </div>
                           <div className="settings-row-control">
                             <div className="segmented">
@@ -662,7 +665,6 @@ export function SettingsDialog() {
                         <div className="settings-row-item">
                           <div className="settings-row-info">
                             <div className="settings-row-title">顶栏风格</div>
-                            <div className="settings-row-desc">调整窗口顶部标题栏与工具区的材质质感</div>
                           </div>
                           <div className="settings-row-control">
                             <div className="segmented" role="group" aria-label="顶栏风格">
@@ -687,10 +689,36 @@ export function SettingsDialog() {
                           </div>
                         </div>
 
+                        <div className="settings-row-item">
+                          <div className="settings-row-info">
+                            <div className="settings-row-title">导航布局</div>
+                          </div>
+                          <div className="settings-row-control">
+                            <div className="segmented" role="group" aria-label="导航布局">
+                              <button
+                                type="button"
+                                className={uiPrefs.navigationLayout === 'topbar' ? 'is-on' : ''}
+                                onClick={() => updateUiPreferences({ navigationLayout: 'topbar' })}
+                              >
+                                顶部两栏
+                              </button>
+                              <button
+                                type="button"
+                                className={uiPrefs.navigationLayout === 'sidebar' ? 'is-on' : ''}
+                                onClick={() => {
+                                  updateUiPreferences({ navigationLayout: 'sidebar' });
+                                  if (!useStore.getState().railOpen) useStore.getState().toggleRail();
+                                }}
+                              >
+                                侧边三栏
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
                         <div className="settings-row-item is-stacked">
                           <div className="settings-row-info">
                             <div className="settings-row-title">主题色</div>
-                            <div className="settings-row-desc">应用于选中高亮、主操作按钮与激活态指示条</div>
                           </div>
                           <div className="settings-row-control">
                             <div className="segmented">
@@ -721,7 +749,6 @@ export function SettingsDialog() {
                         <div className="settings-row-item">
                           <div className="settings-row-info">
                             <div className="settings-row-title">周期性自动切换主题色</div>
-                            <div className="settings-row-desc">按设定时间间隔在预设主题色之间柔和轮换</div>
                           </div>
                           <div className="settings-row-control">
                             <button
@@ -742,7 +769,6 @@ export function SettingsDialog() {
                           <div className="settings-row-item">
                             <div className="settings-row-info">
                               <div className="settings-row-title">自动切换周期</div>
-                              <div className="settings-row-desc">选择轮换频率，或立即切换到下一款主题色</div>
                             </div>
                             <div className="settings-row-control">
                               <div className="segmented" role="group" aria-label="主题色自动切换周期">
@@ -773,9 +799,6 @@ export function SettingsDialog() {
                   <>
                     <div className="settings-view-header">
                       <h1 className="settings-view-title">编辑器与排版</h1>
-                      <p className="settings-view-subtitle">
-                        设置笔记正文的默认字体字号、自动编号与粘贴行为，仅作用于笔记内容，不影响软件界面。
-                      </p>
                     </div>
 
                     <div className="settings-section-block">
@@ -795,7 +818,6 @@ export function SettingsDialog() {
                         <div className="settings-row-item">
                           <div className="settings-row-info">
                             <div className="settings-row-title">默认字体</div>
-                            <div className="settings-row-desc">作用于未单独指定格式的笔记正文与表格文字，已手动修改的段落保持原样</div>
                           </div>
                           <div className="settings-row-control" onPointerDown={() => ensureAllPresetWebFontsLoaded()}>
                             <AppSelect
@@ -814,7 +836,6 @@ export function SettingsDialog() {
                         <div className="settings-row-item" style={{ borderBottom: 0 }}>
                           <div className="settings-row-info">
                             <div className="settings-row-title">默认字号</div>
-                            <div className="settings-row-desc">调整新建段落与表格单元格的基准阅读字号</div>
                           </div>
                           <div className="settings-row-control">
                             <AppSelect
@@ -837,7 +858,7 @@ export function SettingsDialog() {
                             fontSize: `${uiPrefs.defaultFontSize}px`,
                           }}
                         >
-                          <div className="settings-typo-preview-heading">星月笔记 · 默认排版实时预览</div>
+                          <div className="settings-typo-preview-heading">星月笔记 · 排版预览</div>
                           <div className="settings-typo-preview-body">以星月为墨，刻永恒之明。XingYueNote 2026 — 123456</div>
                         </div>
                       </div>
@@ -851,7 +872,6 @@ export function SettingsDialog() {
                         <div className="settings-row-item">
                           <div className="settings-row-info">
                             <div className="settings-row-title">标题自动多级编号（1 / 1.1 / 1.1.1）</div>
-                            <div className="settings-row-desc">为页面中的各级标题自动生成层级编号，便于整理长文与技术文档</div>
                           </div>
                           <div className="settings-row-control">
                             <button
@@ -870,8 +890,7 @@ export function SettingsDialog() {
 
                         <div className="settings-row-item">
                           <div className="settings-row-info">
-                            <div className="settings-row-title">粘贴纯文本时自动识别并转换 Markdown</div>
-                            <div className="settings-row-desc">从外部复制 Markdown 文本粘贴进画布时，自动渲染为标题、列表与代码块</div>
+                            <div className="settings-row-title">粘贴纯文本时自动转换 Markdown</div>
                           </div>
                           <div className="settings-row-control">
                             <button
@@ -881,7 +900,7 @@ export function SettingsDialog() {
                               role="switch"
                               aria-pressed={uiPrefs.autoConvertPastedMarkdown}
                               aria-checked={uiPrefs.autoConvertPastedMarkdown}
-                              aria-label="粘贴纯文本时自动识别并转换 Markdown"
+                              aria-label="粘贴纯文本时自动转换 Markdown"
                             >
                               <span className="switch-knob" />
                             </button>
@@ -891,7 +910,6 @@ export function SettingsDialog() {
                         <div className="settings-row-item">
                           <div className="settings-row-info">
                             <div className="settings-row-title">启动时默认进入只读阅读模式</div>
-                            <div className="settings-row-desc">打开软件时默认防误触与防误拖，适合查阅与复习（按快捷键或点顶栏按钮随时切回编辑）</div>
                           </div>
                           <div className="settings-row-control">
                             <button
@@ -917,8 +935,7 @@ export function SettingsDialog() {
                       <div className="settings-list-card">
                         <div className="settings-row-item">
                           <div className="settings-row-info">
-                            <div className="settings-row-title">闲置无操作自动锁定加密内容</div>
-                            <div className="settings-row-desc">在设定时间内未操作时，自动重新锁定全部已解锁的加密页面与分节并清除内存密钥</div>
+                            <div className="settings-row-title">闲置自动锁定加密内容</div>
                           </div>
                           <div className="settings-row-control" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
                             <AppSelect
@@ -941,7 +958,7 @@ export function SettingsDialog() {
                               role="switch"
                               aria-pressed={uiPrefs.autoLockIdleEnabled}
                               aria-checked={uiPrefs.autoLockIdleEnabled}
-                              aria-label="闲置无操作自动锁定加密内容"
+                              aria-label="闲置自动锁定加密内容"
                             >
                               <span className="switch-knob" />
                             </button>
@@ -950,8 +967,7 @@ export function SettingsDialog() {
 
                         <div className="settings-row-item">
                           <div className="settings-row-info">
-                            <div className="settings-row-title">离开受密码保护的页面或分节时立即锁定</div>
-                            <div className="settings-row-desc">默认关闭以方便对照阅读；开启后切换到其他页面或分节时会立刻重新上锁</div>
+                            <div className="settings-row-title">离开加密页面或分节时立即锁定</div>
                           </div>
                           <div className="settings-row-control">
                             <button
@@ -961,7 +977,7 @@ export function SettingsDialog() {
                               role="switch"
                               aria-pressed={uiPrefs.autoLockOnLeaveProtected}
                               aria-checked={uiPrefs.autoLockOnLeaveProtected}
-                              aria-label="离开受密码保护的页面或分节时立即锁定"
+                              aria-label="离开加密页面或分节时立即锁定"
                             >
                               <span className="switch-knob" />
                             </button>
@@ -970,8 +986,7 @@ export function SettingsDialog() {
 
                         <div className="settings-row-item" style={{ borderBottom: 0 }}>
                           <div className="settings-row-info">
-                            <div className="settings-row-title">窗口隐藏到系统托盘时自动锁定</div>
-                            <div className="settings-row-desc">点击窗口右上角 × 最小化到托盘或退出应用时，会立即自动锁定所有已解锁的加密内容</div>
+                            <div className="settings-row-title">隐藏到系统托盘时自动锁定</div>
                           </div>
                           <div className="settings-row-control">
                             <button
@@ -993,9 +1008,6 @@ export function SettingsDialog() {
                   <>
                     <div className="settings-view-header">
                       <h1 className="settings-view-title">图片识别 (OCR)</h1>
-                      <p className="settings-view-subtitle">
-                        识别后的文字与位置坐标会保存在本地，搜索笔记时可直接在图片对应位置高亮定位。
-                      </p>
                     </div>
                     <OcrSettingsSection />
                   </>
@@ -1005,9 +1017,6 @@ export function SettingsDialog() {
                   <>
                     <div className="settings-view-header">
                       <h1 className="settings-view-title">AI 助手</h1>
-                      <p className="settings-view-subtitle">
-                        配置模型服务商、API 密钥与视觉识别模型，凭据仅保存在本机安全存储中。
-                      </p>
                     </div>
                     <div className="settings-card">
                       <AiSettingsSection />
@@ -1022,19 +1031,16 @@ export function SettingsDialog() {
                     && readActiveSyncChannel() === 'localfolder'
                     && Boolean(localFolderCfg.rootDir.trim());
                   const storageBadge = vaultInfo?.cloudSyncWarning
-                    ? '⚠ 位于网盘目录（请迁出）'
+                    ? '位于网盘目录（请迁出）'
                     : isOneDriveBound
-                      ? '● 本机独立库 + OneDrive 同步'
+                      ? '本机独立库 · OneDrive 同步'
                       : vaultInfo?.isCustom
-                        ? '● 自动保存到自定义目录'
-                        : '● 系统默认目录';
+                        ? '自动保存到自定义目录'
+                        : '系统默认目录';
                   return (
                     <>
                       <div className="settings-view-header">
                         <h1 className="settings-view-title">存储与备份</h1>
-                        <p className="settings-view-subtitle">
-                          管理本地笔记库位置、空间占用、版本保留周期以及整库灾备包。
-                        </p>
                       </div>
 
                       <div className="settings-section-block">
@@ -1069,10 +1075,8 @@ export function SettingsDialog() {
                           {hasNativeAttachmentVault() ? (
                             <>
                               <p className="setting-note" style={{ margin: 0 }}>
-                                本机数据库（<code>xingyuenote.db</code>）与附件统一保存在下方非网盘本地目录（附件按 SHA-256 去重存放于 <code>attachments</code> 子目录）。当前共{' '}
-                                <strong>{vaultInfo ? vaultInfo.fileCount : '…'}</strong> 个附件文件，占用{' '}
-                                <strong>{vaultInfo ? formatBytes(vaultInfo.totalBytes) : '…'}</strong>。
-                                {isDesktop && ' 如需 OneDrive 多端同步，请保持本机库在普通本地盘符，并前往「多端同步 → OneDrive 本地目录」绑定同步文件夹。'}
+                                本机数据库（<code>xingyuenote.db</code>）与附件统一存放在此非网盘目录，共 {vaultInfo ? vaultInfo.fileCount : '…'} 个附件（{vaultInfo ? formatBytes(vaultInfo.totalBytes) : '…'}）。
+                                {isDesktop && ' 如需 OneDrive 同步，请保持本机库在普通盘符并前往「多端同步」绑定。'}
                               </p>
                               {vaultInfo?.cloudSyncWarning && (
                                 <div
@@ -1269,9 +1273,6 @@ export function SettingsDialog() {
                           <h3 className="settings-section-overline">存储占用与保留策略</h3>
                         </div>
                         <div className="settings-card">
-                          <p className="setting-note" style={{ margin: 0 }}>
-                            本机自动保留页面修改历史与回收站内容，超出下方保留时长后将自动清理并释放对应图片与附件。
-                          </p>
                           {storageBreakdown && (
                             <div className="settings-breakdown-grid">
                               <div className="settings-breakdown-box">
@@ -1367,7 +1368,7 @@ export function SettingsDialog() {
                         </div>
                         <div className="settings-card">
                           <p className="setting-note" style={{ margin: 0 }}>
-                            用于整机迁移或离线防丢（完整保留自由画布排版与图片附件）。日常导出 Markdown / Word / HTML 请前往左侧「导入与导出」。
+                            导出整库灾备包（保留自由画布排版与图片附件），用于整机迁移或离线防丢；日常导出 Markdown / Word / HTML 请前往「导入与导出」。
                           </p>
                           <div className="button-row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
                             <button
@@ -1548,7 +1549,7 @@ export function SettingsDialog() {
                         </summary>
                         <div className="settings-danger-body">
                           <p className="setting-note" style={{ margin: 0 }}>
-                            清空全部本地笔记将彻底删除本机所有笔记、历史版本、回收站、归档及本地附件，并重置为空白笔记本，此操作不可撤销，请谨慎操作。
+                            将彻底删除本机所有笔记、历史版本、回收站与附件，操作不可撤销。
                           </p>
                           <div className="button-row" style={{ flexWrap: 'wrap' }}>
                             <button
@@ -1583,9 +1584,6 @@ export function SettingsDialog() {
                   <>
                     <div className="settings-view-header">
                       <h1 className="settings-view-title">多端同步</h1>
-                      <p className="settings-view-subtitle">
-                        通过 OneDrive、坚果云 WebDAV、本地目录或局域网在多台设备间直连同步笔记。
-                      </p>
                     </div>
                     <div className="settings-card">
                       <CloudSyncSection />
@@ -1598,9 +1596,6 @@ export function SettingsDialog() {
                     <div className="settings-view-header settings-transfer-header">
                       <div>
                         <h1 className="settings-view-title">导入与导出</h1>
-                        <p className="settings-view-subtitle">
-                          按层级导出为开放文档，或直接在此从 OneNote、Obsidian 与本地文件迁入。
-                        </p>
                       </div>
                       <div className="segmented settings-transfer-switch" role="tablist" aria-label="导入导出模式">
                         <button
@@ -1630,7 +1625,6 @@ export function SettingsDialog() {
                           <div className="settings-row-item settings-export-row">
                             <div className="settings-row-info">
                               <div className="settings-row-title">导出范围</div>
-                              <div className="settings-row-desc">平时也可直接在左侧笔记本、分节或页面上右键 →「导出」</div>
                             </div>
                             <div className="settings-row-control">
                               <div className="segmented">
@@ -1653,23 +1647,6 @@ export function SettingsDialog() {
                           <div className="settings-row-item settings-export-row">
                             <div className="settings-row-info">
                               <div className="settings-row-title">导出格式</div>
-                              <div className="settings-row-desc">
-                                {exportFormat === 'pdf'
-                                  ? '调起系统打印面板，另存为保留自由画布排版的 PDF'
-                                  : exportScope === 'page'
-                                    ? (exportFormat === 'markdown'
-                                      ? '纯文字为单个 .md；含图片或附件时自动打包为带 assets/ 的 .zip'
-                                      : exportFormat === 'word'
-                                        ? '按阅读顺序整理为标准 .docx，保留标题、表格与图片'
-                                        : '独立 .html 文件，100% 保留自由画布排版与内嵌图片')
-                                    : exportLayout === 'tree'
-                                      ? (exportFormat === 'markdown'
-                                        ? '按「笔记本/分节/页面.md」打包为 .zip，解压即可用 Obsidian / Typora 打开'
-                                        : exportFormat === 'word'
-                                          ? '每篇独立 .docx 并按分节归类打包为 .zip'
-                                          : '每篇独立 .html，并附带左侧目录导航与搜索的 index.html')
-                                      : '将所选范围内的页面按分节顺序合并为单个文档'}
-                              </div>
                             </div>
                             <div className="settings-row-control">
                               <div className="segmented">
@@ -1698,7 +1675,6 @@ export function SettingsDialog() {
                             <div className="settings-row-item settings-export-row">
                               <div className="settings-row-info">
                                 <div className="settings-row-title">多页组织方式</div>
-                                <div className="settings-row-desc">推荐按层级拆分为独立文件，便于迁移到其他笔记软件</div>
                               </div>
                               <div className="settings-row-control">
                                 <div className="segmented">
@@ -1783,9 +1759,6 @@ export function SettingsDialog() {
                   <>
                     <div className="settings-view-header">
                       <h1 className="settings-view-title">桌面与更新</h1>
-                      <p className="settings-view-subtitle">
-                        配置开机启动、系统托盘行为、全局速记窗口与桌面端版本更新。
-                      </p>
                     </div>
                     <div className="settings-card">
                       <DesktopIntegrationSection />
@@ -1797,9 +1770,6 @@ export function SettingsDialog() {
                   <>
                     <div className="settings-view-header">
                       <h1 className="settings-view-title">快捷键与关于</h1>
-                      <p className="settings-view-subtitle">
-                        自定义常用操作快捷键，查看隐私加密承诺或导出脱敏诊断信息。
-                      </p>
                     </div>
 
                     <ShortcutsSection />
@@ -1810,13 +1780,7 @@ export function SettingsDialog() {
                       </div>
                       <div className="settings-card">
                         <p className="setting-note" style={{ margin: 0 }}>
-                          <strong>星月笔记 v{appVersion}</strong> —— 本地优先的自由画布双端笔记软件。
-                        </p>
-                        <p className="setting-note" style={{ margin: 0, lineHeight: 1.65 }}>
-                          <strong>隐私与数据承诺：</strong>星月笔记不设云端账号体系，不收集、不上传任何笔记内容或使用遥测。你的笔记与附件默认仅保存在本机；启用多端同步后，数据仅在你本机与你自行选择的同步方式（局域网端到端加密直连 / 本地文件夹 / OneDrive / WebDAV）之间直连传输。网盘凭据与 AI API 密钥仅保存在本机系统安全存储中，不包含在备份导出或同步文件里。
-                        </p>
-                        <p className="setting-note" style={{ margin: 0, lineHeight: 1.65 }}>
-                          <strong>密码锁真加密：</strong>分区与页面密码锁采用 PBKDF2-SHA256（10万次迭代）+ AES-256-GCM 端到端加密，受保护内容在本地数据库、备份与云端同步中均以密文存储，密钥仅在解锁期间驻留内存。
+                          <strong>星月笔记 v{appVersion}</strong> · 本地优先，无账号无遥测，凭据与 API 密钥仅存本机。密码锁采用 PBKDF2-SHA256 + AES-256-GCM 加密。
                         </p>
                         <div className="button-row">
                           <button

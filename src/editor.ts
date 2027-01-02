@@ -982,6 +982,67 @@ export function parseInternalLinkHref(value: string | null | undefined): ParsedI
   };
 }
 
+/**
+ * High-risk schemes that must never be accepted as note links or passed to the OS launcher
+ * (XSS/script schemes, browser internals, and Windows LOLBin / shell-execution protocols).
+ */
+const BLOCKED_LINK_SCHEMES = new Set([
+  'javascript',
+  'vbscript',
+  'jscript',
+  'livescript',
+  'data',
+  'blob',
+  'about',
+  'chrome',
+  'edge',
+  'view-source',
+  'filesystem',
+  'jar',
+  'shell',
+  'cmd',
+  'powershell',
+  'pwsh',
+  'wscript',
+  'cscript',
+  'mshta',
+  'reg',
+  'hcp',
+  'ms-msdt',
+  'search-ms',
+  'search',
+  'ms-officecmd',
+  'ms-cxh',
+  'ms-appinstaller',
+  'ms-word',
+  'ms-excel',
+  'ms-powerpoint',
+  'ms-visio',
+  'ms-access',
+  'ms-project',
+  'ms-publisher',
+]);
+
+/**
+ * Allow safe desktop app deep-link protocols (e.g. `pdfnote://...`, `zotero://...`,
+ * `obsidian://...`, `onenote:...`) while rejecting script/OS-exploit schemes.
+ */
+export function isAllowedCustomAppUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || /[\s\u0000-\u001f\u007f]/.test(trimmed)) return false;
+  const match = /^([a-z][a-z0-9+.-]{1,31}):(\/\/|(?=[/a-z0-9]))/i.exec(trimmed);
+  if (!match) return false;
+  const scheme = match[1].toLowerCase();
+  if (match[2] !== '//' && scheme !== 'onenote') return false;
+  if (BLOCKED_LINK_SCHEMES.has(scheme)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === `${scheme}:`;
+  } catch {
+    return false;
+  }
+}
+
 /** Only addresses that are safe to keep in a note (and in an exported file). */
 export function safeLinkHref(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -989,6 +1050,7 @@ export function safeLinkHref(value: string | null | undefined): string | null {
   if (!href) return null;
   if (href.startsWith('#')) return href;
   if (/^(https?:|mailto:|file:\/\/)/i.test(href)) return href;
+  if (isAllowedCustomAppUrl(href)) return href;
   if (href.startsWith('//')) return `https:${href}`;
   if (/^www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#].*)?$/i.test(href)) return `https://${href}`;
   return null;

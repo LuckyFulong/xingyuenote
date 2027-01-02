@@ -39,6 +39,7 @@ export interface EditorState {
 
   focusBlockId: string | null;
   flashBlockId: string | null;
+  flashAssetId: string | null;
 
   /** Ids of the blocks picked on the canvas (marquee or click). */
   selection: string[];
@@ -230,7 +231,7 @@ export interface EditorState {
   bringSelectionToFront: () => void;
   consumeFocus: () => void;
   clearFlash: () => void;
-  locateBlock: (blockId: string) => void;
+  locateBlock: (blockId: string, options?: { assetId?: string }) => void;
 
   // selection + dragging
   selectBlock: (id: string | null, additive?: boolean) => void;

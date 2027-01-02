@@ -201,17 +201,14 @@ export function ShortcutsSection() {
   return (
     <div className="settings-card">
       <section className="setting-section">
-        <h3><FluentIcon icon={Keyboard24Regular} size={16} /> 自定义快捷键</h3>
-        <div className="shortcuts-preset-row">
-          <span className="setting-note" style={{ margin: 0 }}>
-            默认仅开启高频常用快捷键，其余快捷键可按需点击右侧开关开启或自定义按键。
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <h3><FluentIcon icon={Keyboard24Regular} size={16} /> 自定义快捷键</h3>
           <button type="button" className="btn compact" onClick={handleReset}>
             <FluentIcon icon={ArrowReset24Regular} size={14} /> 恢复默认
           </button>
         </div>
-        <p className="setting-note" style={{ margin: '0 0 10px' }}>
-          点击按键框后按下新组合键（需含 Ctrl / Alt / Shift），按 Esc 取消；使用最右侧开关可随时单独启用或停用。
+        <p className="setting-note" style={{ margin: '4px 0 8px' }}>
+          点击按键框后按下新组合键（需含 Ctrl / Alt / Shift），按 Esc 取消。
         </p>
 
         {CATEGORIES.map((category) => (
@@ -245,7 +242,6 @@ export function ShortcutsSection() {
                         </span>
                       )}
                     </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>{def.description}</div>
                     {conflict && <div className="shortcut-conflict-hint">{conflict}</div>}
                   </div>
                   <div className="shortcut-actions">

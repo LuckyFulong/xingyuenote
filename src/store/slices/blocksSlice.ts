@@ -1039,10 +1039,10 @@ export function createBlocksSlice(set: StoreSet, get: StoreGet): Pick<EditorStat
     },
 
     clearFlash() {
-      set({ flashBlockId: null });
+      set({ flashBlockId: null, flashAssetId: null });
     },
 
-    locateBlock(blockId) {
+    locateBlock(blockId, options) {
       const block = get().blocks.find((b) => b.id === blockId);
       if (!block) return;
       const page = get().pages.find((p) => p.id === block.pageId);
@@ -1054,7 +1054,9 @@ export function createBlocksSlice(set: StoreSet, get: StoreGet): Pick<EditorStat
         currentSectionId: page.sectionId,
         currentNotebookId: section?.notebookId ?? get().currentNotebookId,
         trashOpen: false,
+        galleryOpen: false,
         flashBlockId: blockId,
+        flashAssetId: options?.assetId ?? null,
         ...(samePage ? {} : { undoStack: [], redoStack: [], selection: [] }),
       });
     },

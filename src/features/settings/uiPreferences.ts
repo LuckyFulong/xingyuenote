@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { ensureWebFontsForValue } from '../../harmonyFont';
 
+export type NavigationLayout = 'topbar' | 'sidebar';
+
 export interface UiPreferences {
   focusWritingMode: boolean;
+  /** Desktop navigation layout: 'topbar' (2-column: top notebook/section tabs + pages + canvas) or 'sidebar' (3-column: left notebook/section tree + pages + canvas). */
+  navigationLayout: NavigationLayout;
   autoConvertPastedMarkdown: boolean;
   /** Whether desktop app launches in read-only mode to prevent accidental edits/drags. */
   defaultReadModeOnLaunch: boolean;
@@ -27,6 +31,7 @@ export const AUTO_LOCK_IDLE_MINUTES_OPTIONS = [1, 3, 5, 10, 15, 30, 60] as const
 
 const DEFAULT_PREFS: UiPreferences = {
   focusWritingMode: false,
+  navigationLayout: 'topbar',
   autoConvertPastedMarkdown: true,
   defaultReadModeOnLaunch: false,
   defaultFontFamily: '',
@@ -35,6 +40,10 @@ const DEFAULT_PREFS: UiPreferences = {
   autoLockIdleMinutes: DEFAULT_AUTO_LOCK_IDLE_MINUTES,
   autoLockOnLeaveProtected: false,
 };
+
+function sanitizeNavigationLayout(value: unknown): NavigationLayout {
+  return value === 'sidebar' ? 'sidebar' : 'topbar';
+}
 
 function sanitizeAutoLockMinutes(value: unknown): number {
   const num = typeof value === 'number' ? value : Number(value);
@@ -74,6 +83,7 @@ function loadPrefs(): UiPreferences {
     const parsed = JSON.parse(raw) as Partial<UiPreferences>;
     return {
       focusWritingMode: false, // Never trap user in focus writing mode across restarts.
+      navigationLayout: sanitizeNavigationLayout(parsed.navigationLayout),
       autoConvertPastedMarkdown: typeof parsed.autoConvertPastedMarkdown === 'boolean' ? parsed.autoConvertPastedMarkdown : true,
       defaultReadModeOnLaunch: typeof parsed.defaultReadModeOnLaunch === 'boolean' ? parsed.defaultReadModeOnLaunch : false,
       defaultFontFamily: sanitizeFontFamily(parsed.defaultFontFamily),
@@ -95,6 +105,7 @@ function persistPrefs(prefs: UiPreferences): void {
   try {
     if (typeof localStorage === 'undefined') return;
     const toSave: Partial<UiPreferences> = {
+      navigationLayout: prefs.navigationLayout,
       autoConvertPastedMarkdown: prefs.autoConvertPastedMarkdown,
       defaultReadModeOnLaunch: prefs.defaultReadModeOnLaunch,
       defaultFontFamily: prefs.defaultFontFamily,
@@ -117,6 +128,9 @@ export function updateUiPreferences(patch: Partial<UiPreferences>): UiPreference
   const next: UiPreferences = {
     ...currentPrefs,
     ...patch,
+    navigationLayout: patch.navigationLayout !== undefined
+      ? sanitizeNavigationLayout(patch.navigationLayout)
+      : currentPrefs.navigationLayout,
     defaultFontFamily: patch.defaultFontFamily !== undefined
       ? sanitizeFontFamily(patch.defaultFontFamily)
       : currentPrefs.defaultFontFamily,
@@ -137,6 +151,12 @@ export function updateUiPreferences(patch: Partial<UiPreferences>): UiPreference
 export function toggleFocusWritingMode(force?: boolean): boolean {
   const next = typeof force === 'boolean' ? force : !currentPrefs.focusWritingMode;
   updateUiPreferences({ focusWritingMode: next });
+  return next;
+}
+
+export function toggleNavigationLayout(force?: NavigationLayout): NavigationLayout {
+  const next: NavigationLayout = force ?? (currentPrefs.navigationLayout === 'sidebar' ? 'topbar' : 'sidebar');
+  updateUiPreferences({ navigationLayout: next });
   return next;
 }
 

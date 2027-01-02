@@ -1,3 +1,5 @@
+import { isAllowedCustomAppUrl } from './editor.ts';
+
 interface TauriInternals {
   invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 }
@@ -357,10 +359,11 @@ function normalizeExternalUrlForOpen(url: string): string | null {
   if (/^www\.[a-z0-9-]+\.[a-z0-9-]+/i.test(candidate)) {
     candidate = `https://${candidate}`;
   }
-  if (!/^(?:https?:|mailto:|file:)/i.test(candidate)) return null;
+  const customApp = isAllowedCustomAppUrl(candidate);
+  if (!/^(?:https?:|mailto:|file:)/i.test(candidate) && !customApp) return null;
   try {
     const parsed = new URL(candidate);
-    if (!['https:', 'http:', 'mailto:', 'file:'].includes(parsed.protocol)) return null;
+    if (!['https:', 'http:', 'mailto:', 'file:'].includes(parsed.protocol) && !customApp) return null;
     return parsed.href;
   } catch {
     return null;

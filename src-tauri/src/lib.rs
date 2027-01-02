@@ -251,6 +251,76 @@ pub(crate) fn is_dangerous_local_extension(ext: &str) -> bool {
     )
 }
 
+fn is_allowed_custom_app_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .bytes()
+            .any(|b| b <= 0x20 || b == 0x7f)
+    {
+        return false;
+    }
+    let Some(colon_idx) = trimmed.find(':') else {
+        return false;
+    };
+    let scheme = &trimmed[..colon_idx];
+    if scheme.len() < 2 || scheme.len() > 32 {
+        return false;
+    }
+    let mut bytes = scheme.bytes();
+    if !matches!(bytes.next(), Some(b) if b.is_ascii_alphabetic()) {
+        return false;
+    }
+    if !bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')) {
+        return false;
+    }
+    let lower_scheme = scheme.to_ascii_lowercase();
+    let rest = &trimmed[colon_idx + 1..];
+    if !rest.starts_with("//") && lower_scheme != "onenote" {
+        return false;
+    }
+    if rest.is_empty() {
+        return false;
+    }
+    !matches!(
+        lower_scheme.as_str(),
+        "javascript"
+            | "vbscript"
+            | "jscript"
+            | "livescript"
+            | "data"
+            | "blob"
+            | "about"
+            | "chrome"
+            | "edge"
+            | "view-source"
+            | "filesystem"
+            | "jar"
+            | "shell"
+            | "cmd"
+            | "powershell"
+            | "pwsh"
+            | "wscript"
+            | "cscript"
+            | "mshta"
+            | "reg"
+            | "hcp"
+            | "ms-msdt"
+            | "search-ms"
+            | "search"
+            | "ms-officecmd"
+            | "ms-cxh"
+            | "ms-appinstaller"
+            | "ms-word"
+            | "ms-excel"
+            | "ms-powerpoint"
+            | "ms-visio"
+            | "ms-access"
+            | "ms-project"
+            | "ms-publisher"
+    )
+}
+
 #[tauri::command]
 fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let trimmed = url.trim();
@@ -357,7 +427,11 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         return Ok(());
     }
 
-    if !(lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")) {
+    if !(lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:")
+        || is_allowed_custom_app_url(trimmed))
+    {
         return Err("不支持的外部链接协议".to_string());
     }
     if let Err(primary_err) = app.opener().open_url(trimmed, None::<&str>) {

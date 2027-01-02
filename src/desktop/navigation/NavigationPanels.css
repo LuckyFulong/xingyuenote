@@ -787,3 +787,262 @@
   text-align: center;
   user-select: none;
 }
+
+/* ==========================================================================
+   Three-Column Mode: Notebook + Section Tree Panel & Narrow-Screen Fit
+   ========================================================================== */
+.notebook-tree-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  user-select: none;
+}
+
+.notebook-tree-panel .panel-head {
+  padding: 8px 10px 6px 12px;
+}
+
+.notebook-tree-panel .panel-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
+
+.notebook-tree-scroll {
+  padding: 4px 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.notebook-tree-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.notebook-tree-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 4px 0 3px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.notebook-tree-header:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.notebook-tree-header.is-active {
+  color: var(--text);
+}
+
+.notebook-tree-chevron {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.notebook-tree-chevron:hover {
+  background: var(--press);
+  color: var(--text);
+}
+
+.notebook-tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notebook-tree-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.notebook-tree-header:hover .notebook-tree-actions,
+.notebook-tree-header:focus-within .notebook-tree-actions {
+  opacity: 1;
+}
+
+.notebook-tree-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-left: 12px;
+}
+
+.notebook-tree-section {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 6px 0 9px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.notebook-tree-section:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.notebook-tree-section.is-active {
+  background: var(--selection);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.notebook-tree-section.drop-target {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.notebook-tree-section.drop-before::before,
+.notebook-tree-section.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.notebook-tree-section.drop-before::before {
+  top: -1px;
+}
+
+.notebook-tree-section.drop-after::after {
+  bottom: -1px;
+}
+
+.notebook-tree-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.notebook-tree-section-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notebook-tree-section-rename {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.notebook-tree-empty-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.notebook-tree-empty-add:hover {
+  background: var(--hover);
+  color: var(--text-secondary);
+}
+
+.titlebar-util-divider {
+  display: inline-block;
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--stroke);
+  flex: none;
+}
+
+.notebook-navigation.is-sidebar-mobile {
+  align-items: center;
+}
+
+.sidebar-mobile-breadcrumb {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* 13"/14" narrow laptop screens (1280px–1440px CSS width):
+   keep 3-column panels compact so the main canvas stays wide and TitleBar stays unclipped */
+@media (max-width: 1440px) {
+  .app-shell.is-three-column .sections-panel {
+    width: min(var(--sections-panel-width, 200px), 204px);
+  }
+
+  .app-shell.is-three-column .pages-panel {
+    width: min(var(--pages-panel-width, 232px), 232px);
+  }
+
+  .titlebar-search {
+    max-width: 300px;
+  }
+}
+
+@media (max-width: 1320px) {
+  .app-shell.is-three-column .sections-panel {
+    width: min(var(--sections-panel-width, 188px), 192px);
+  }
+
+  .app-shell.is-three-column .pages-panel {
+    width: min(var(--pages-panel-width, 218px), 218px);
+  }
+
+  .titlebar-search {
+    max-width: 240px;
+  }
+}

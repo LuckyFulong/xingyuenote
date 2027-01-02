@@ -69,7 +69,7 @@ function GalleryThumb({
   item: GalleryItem;
   scrollRoot: HTMLElement | null;
   onPreview: (assetId: string) => void;
-  onLocate: (pageId: string, blockId: string) => void;
+  onLocate: (pageId: string, blockId: string, assetId: string) => void;
   onSaveCaption?: (item: GalleryItem, next: string) => void;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -234,7 +234,7 @@ function GalleryThumb({
             type="button"
             className="gallery-locate-btn"
             title="跳转到所在笔记并高亮定位"
-            onClick={() => onLocate(item.pageId, item.blockId)}
+            onClick={() => onLocate(item.pageId, item.blockId, item.assetId)}
           >
             <FluentIcon icon={Open24Regular} size={13} />
             <span>定位</span>
@@ -620,9 +620,8 @@ export function GalleryModal() {
                   item={item}
                   scrollRoot={scrollRoot}
                   onPreview={openLightbox}
-                  onLocate={(_pageId, blockId) => {
-                    toggleGallery(false);
-                    locateBlock(blockId);
+                  onLocate={(_pageId, blockId, assetId) => {
+                    locateBlock(blockId, { assetId });
                   }}
                   onSaveCaption={!readMode && !demoMode ? handleSaveCaption : undefined}
                 />

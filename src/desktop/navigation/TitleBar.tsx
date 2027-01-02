@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import {
   ArrowLeft24Regular,
   ArrowRight24Regular,
+  CalendarLtr24Regular,
+  CheckboxChecked24Regular,
   DarkTheme24Regular,
   Dismiss24Regular,
   FullScreenMaximize24Regular,
   FullScreenMinimize24Regular,
   Search24Regular,
   Settings24Regular,
+  Sparkle24Regular,
   Square24Regular,
   SquareMultiple24Regular,
   Subtract24Regular,
@@ -17,7 +20,7 @@ import {
 import { FluentIcon } from '../../shared/ui/FluentIcon';
 import { useStore } from '../../store';
 import { isTauriRuntime, listenTauriEvent, tauriInvoke } from '../../platform';
-import { toggleFocusWritingMode, useUiPreferences } from '../../features/settings/uiPreferences';
+import { toggleFocusWritingMode, toggleNavigationLayout, useUiPreferences } from '../../features/settings/uiPreferences';
 import { getSyncCoordinatorState, promoteActiveSyncToManual, subscribeSyncCoordinator, type SyncChannel } from '../../syncCoordinator';
 import { flushAutoSyncBeforeClose, getAutoSyncState, subscribeAutoSync } from '../../autoSyncScheduler';
 import { isSyncChannelConfigured, loadSyncChannelConfigs, readActiveSyncChannel, readSyncEnabled, SYNC_SETTINGS_CHANGED_EVENT } from '../../syncChannels';
@@ -40,7 +43,16 @@ export function TitleBar({
   const toggleSearch = useStore((s) => s.toggleSearch);
   const setSearchQuery = useStore((s) => s.setSearchQuery);
   const toggleSettings = useStore((s) => s.toggleSettings);
+  const todosOpen = useStore((s) => s.todosOpen);
+  const toggleTodos = useStore((s) => s.toggleTodos);
+  const calendarOpen = useStore((s) => s.calendarOpen);
+  const toggleCalendar = useStore((s) => s.toggleCalendar);
+  const aiPanelOpen = useStore((s) => s.aiPanelOpen);
+  const toggleAiPanel = useStore((s) => s.toggleAiPanel);
+  const railOpen = useStore((s) => s.railOpen);
+  const toggleRail = useStore((s) => s.toggleRail);
   const uiPrefs = useUiPreferences();
+  const isSidebarLayout = uiPrefs.navigationLayout === 'sidebar';
   const navHistory = useStore((s) => s.navHistory);
   const navHistoryIndex = useStore((s) => s.navHistoryIndex);
   const navigateBack = useStore((s) => s.navigateBack);
@@ -327,6 +339,41 @@ export function TitleBar({
 
       <div className="titlebar-actions">
         <div className="titlebar-utilities">
+          {isSidebarLayout && (
+            <>
+              <button
+                type="button"
+                className={`icon-btn is-hide-when-docked ${todosOpen ? 'is-active' : ''}`}
+                title="待办汇总"
+                aria-label="待办汇总"
+                aria-pressed={todosOpen}
+                onClick={() => toggleTodos()}
+              >
+                <FluentIcon icon={CheckboxChecked24Regular} size={16} />
+              </button>
+              <button
+                type="button"
+                className={`icon-btn is-hide-when-docked ${calendarOpen ? 'is-active' : ''}`}
+                title="日历回顾"
+                aria-label="日历回顾"
+                aria-pressed={calendarOpen}
+                onClick={() => toggleCalendar()}
+              >
+                <FluentIcon icon={CalendarLtr24Regular} size={16} />
+              </button>
+              <button
+                type="button"
+                className={`icon-btn is-hide-when-docked ${aiPanelOpen ? 'is-active' : ''}`}
+                title="AI 助手"
+                aria-label="AI 助手"
+                aria-pressed={aiPanelOpen}
+                onClick={() => toggleAiPanel()}
+              >
+                <FluentIcon icon={Sparkle24Regular} size={16} />
+              </button>
+              <span className="titlebar-util-divider is-hide-when-docked" aria-hidden="true" />
+            </>
+          )}
           {syncEnabled && (() => {
             const isLan = activeChannel === 'lan';
             const pairedCount = lanStatus?.pairedDevices?.length ?? 0;
@@ -427,6 +474,33 @@ export function TitleBar({
               </button>
             );
           })()}
+          <button
+            type="button"
+            className={`icon-btn is-hide-when-docked ${isSidebarLayout ? 'is-active' : ''}`}
+            title={isSidebarLayout ? '切换为顶部两栏布局' : '切换为侧边三栏布局（笔记本树 + 页面栏 + 正文）'}
+            aria-label={isSidebarLayout ? '切换为顶部两栏布局' : '切换为侧边三栏布局'}
+            aria-pressed={isSidebarLayout}
+            onClick={() => {
+              const next = toggleNavigationLayout();
+              if (next === 'sidebar' && !railOpen) toggleRail();
+              useStore.getState().notify(next === 'sidebar' ? '已切换为侧边三栏布局' : '已切换为顶部两栏布局');
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2" y="3" width="14" height="12" rx="2" />
+              {isSidebarLayout ? (
+                <>
+                  <line x1="6.2" y1="3" x2="6.2" y2="15" />
+                  <line x1="10.4" y1="3" x2="10.4" y2="15" />
+                </>
+              ) : (
+                <>
+                  <line x1="2" y1="6.6" x2="16" y2="6.6" />
+                  <line x1="6.8" y1="6.6" x2="6.8" y2="15" />
+                </>
+              )}
+            </svg>
+          </button>
           <button
             className="icon-btn is-hide-when-docked"
             title={themeTitle}
