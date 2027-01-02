@@ -118,6 +118,8 @@ export function PagesPanel() {
   const toggleGraph = useStore((s) => s.toggleGraph);
   const galleryOpen = useStore((s) => s.galleryOpen);
   const toggleGallery = useStore((s) => s.toggleGallery);
+  const mindmapOpen = useStore((s) => s.mindmapOpen);
+  const toggleMindmap = useStore((s) => s.toggleMindmap);
   const trashOpen = useStore((s) => s.trashOpen);
   const toggleTrash = useStore((s) => s.toggleTrash);
   const trashCount = useStore((s) => s.trash.length);
@@ -677,6 +679,21 @@ export function PagesPanel() {
   };
 
   const topLevel = tree.get(null) ?? [];
+  const foldableParentPages = useMemo(() => {
+    const parentIds = new Set(list.map((p) => p.parentId).filter(Boolean));
+    return list.filter((p) => parentIds.has(p.id));
+  }, [list]);
+  const allCollapsed = foldableParentPages.length > 0 && foldableParentPages.every((p) => p.collapsed);
+
+  const handleToggleAllCollapsed = () => {
+    if (foldableParentPages.length === 0) return;
+    const nextCollapsed = !allCollapsed;
+    for (const p of foldableParentPages) {
+      if (Boolean(p.collapsed) !== nextCollapsed) {
+        setPageCollapsed(p.id, nextCollapsed);
+      }
+    }
+  };
 
   return (
     <aside className="pages-panel" aria-label="页面导航">
@@ -694,7 +711,46 @@ export function PagesPanel() {
         >
           <FluentIcon icon={CalendarAdd24Regular} size={14} />
         </button>
+        {!demoMode && (
+          <button
+            type="button"
+            className={`icon-btn xs pages-mindmap-trigger ${mindmapOpen ? 'is-active' : ''}`}
+            title="分区导图抽屉 (Ctrl+M)"
+            aria-label="切换分区导图"
+            aria-pressed={mindmapOpen}
+            onClick={() => toggleMindmap()}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2.5" y="9.5" width="5.5" height="5" rx="1.4" />
+              <rect x="16" y="4" width="5.5" height="4.6" rx="1.4" />
+              <rect x="16" y="15.4" width="5.5" height="4.6" rx="1.4" />
+              <path d="M8 12h3.5c1.5 0 1.5-5.7 4.5-5.7" />
+              <path d="M8 12h3.5c1.5 0 1.5 5.7 4.5 5.7" />
+            </svg>
+          </button>
+        )}
         <div className="panel-head-actions">
+          {viewMode === 'all' && foldableParentPages.length > 0 && (
+            <button
+              type="button"
+              className={`icon-btn xs pages-fold-btn ${allCollapsed ? 'is-active' : ''}`}
+              title={allCollapsed ? '展开本分区所有页面' : '折叠本分区所有页面'}
+              aria-label={allCollapsed ? '展开本分区所有页面' : '折叠本分区所有页面'}
+              onClick={handleToggleAllCollapsed}
+            >
+              {allCollapsed ? (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m7 9 5-5 5 5" />
+                  <path d="m7 15 5 5 5-5" />
+                </svg>
+              ) : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m7 4 5 5 5-5" />
+                  <path d="m7 20 5-5 5 5" />
+                </svg>
+              )}
+            </button>
+          )}
           {viewMode === 'all' && (
             <button
               type="button"
@@ -709,8 +765,7 @@ export function PagesPanel() {
                 setSortMenu((cur) => (cur ? null : { x: rect.left, y: rect.bottom + 4 }));
               }}
             >
-              <FluentIcon icon={ArrowSort24Regular} size={13} />
-              <span>{sortDir === 'asc' ? '正序' : '倒序'}</span>
+              <FluentIcon icon={ArrowSort24Regular} size={14} />
             </button>
           )}
         </div>
@@ -734,7 +789,7 @@ export function PagesPanel() {
           onClick={() => setViewMode('favorites')}
         >
           <FluentIcon icon={Star24Regular} filledIcon={Star24Filled} active={viewMode === 'favorites'} size={13} />
-          <span>全局收藏</span>
+          <span>收藏</span>
           {favoritePages.length > 0 && (
             <span className="pages-view-tab-count">{favoritePages.length}</span>
           )}

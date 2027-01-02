@@ -96,6 +96,7 @@ type WorkspaceSliceKeys =
   | 'toggleCalendar'
   | 'toggleGraph'
   | 'toggleGallery'
+  | 'toggleMindmap'
   | 'toggleOutline'
   | 'toggleReadMode'
   | 'openSplitPage'
@@ -343,8 +344,13 @@ export function createWorkspaceSlice(set: StoreSet, get: StoreGet): Pick<EditorS
 
     toggleGallery(open) {
       const next = open ?? !get().galleryOpen;
-      set({ galleryOpen: next, ...(next ? { trashOpen: false } : {}) });
+      set({ galleryOpen: next, ...(next ? { trashOpen: false, mindmapOpen: false } : {}) });
       if (next) void get().ensureAllBlocksLoaded();
+    },
+
+    toggleMindmap(open) {
+      const next = open ?? !get().mindmapOpen;
+      set({ mindmapOpen: next, ...(next ? { trashOpen: false, galleryOpen: false } : {}) });
     },
 
     toggleOutline(open) {
@@ -735,7 +741,7 @@ export function createWorkspaceSlice(set: StoreSet, get: StoreGet): Pick<EditorS
       set({
         trashOpen: next,
         trashFocusId: next ? focusId : null,
-        ...(next ? { settingsOpen: false, galleryOpen: false } : {}),
+        ...(next ? { settingsOpen: false, galleryOpen: false, mindmapOpen: false } : {}),
       });
     },
 

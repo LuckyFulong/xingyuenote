@@ -6,6 +6,7 @@ import { TitleBar } from './navigation/TitleBar';
 import { NotebookPicker } from './navigation/NotebookPicker';
 import { SectionTabs } from './navigation/SectionTabs';
 import { PagesPanel } from './navigation/PagesPanel';
+import { NotebookMindmapPane } from './navigation/NotebookMindmapPane';
 import { Ribbon } from './ribbon/Ribbon';
 import { Canvas } from './canvas/Canvas';
 import { SplitReferencePane } from './canvas/SplitReferencePane';
@@ -46,6 +47,7 @@ export default function DesktopApp() {
   const pagePanelOpen = useStore((s) => s.pagePanelOpen);
   const trashOpen = useStore((s) => s.trashOpen);
   const galleryOpen = useStore((s) => s.galleryOpen);
+  const mindmapOpen = useStore((s) => s.mindmapOpen);
   const historyPageId = useStore((s) => s.historyPageId);
   const replacing = useStore((s) => s.replacing);
   const searchOpen = useStore((s) => s.searchOpen);
@@ -99,6 +101,21 @@ export default function DesktopApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [focusWritingMode]);
 
+  useEffect(() => {
+    if (demoMode || focusWritingMode) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'm') {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+        event.preventDefault();
+        useStore.getState().toggleMindmap();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [demoMode, focusWritingMode]);
+
   const hasDrawerPanels = pagePanelOpen;
   const rightInspectorOpen = searchOpen || tagSummaryOpen || todosOpen || aiPanelOpen || calendarOpen;
   const { widths, resizing, startResize } = usePanelWidths();
@@ -133,6 +150,7 @@ export default function DesktopApp() {
       style={{
         '--sections-panel-width': `${widths.sections}px`,
         '--pages-panel-width': `${widths.pages}px`,
+        '--mindmap-panel-width': `${widths.mindmap}px`,
         '--right-inspector-width': `${widths.inspector}px`,
       } as CSSProperties}
       onContextMenu={(event) => {
@@ -232,6 +250,28 @@ export default function DesktopApp() {
             </>
           )}
         </div>
+        )}
+        {!focusWritingMode && !trashOpen && !galleryOpen && (
+          <>
+            <div
+              className={`mindmap-drawer-shell ${mindmapOpen ? 'is-open' : ''} ${resizing === 'mindmap' ? 'is-resizing' : ''}`}
+              aria-hidden={!mindmapOpen}
+            >
+              {mindmapOpen && <NotebookMindmapPane />}
+            </div>
+            {mindmapOpen && !isNarrow && (
+              <div
+                className={`panel-resizer ${resizing === 'mindmap' ? 'is-active' : ''}`}
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="调节目录导图宽度"
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  startResize('mindmap', event.clientX);
+                }}
+              />
+            )}
+          </>
         )}
         <main
           className={`editor-area ${splitPageId && !trashOpen && !galleryOpen && !isNarrow ? 'has-split-pane' : ''}`}

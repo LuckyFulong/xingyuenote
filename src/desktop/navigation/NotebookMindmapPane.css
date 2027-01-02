@@ -1,0 +1,621 @@
+/* ==========================================================================
+   NotebookMindmapPane — 抽屉式分区导图工作台（XMind 交互体验）
+   ========================================================================== */
+
+.mindmap-drawer-shell {
+  flex: 0 0 0px;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+  z-index: 12;
+  transition:
+    flex-basis 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.34s ease;
+}
+
+.mindmap-drawer-shell.is-open {
+  flex: 0 0 var(--mindmap-panel-width, 50vw);
+  width: var(--mindmap-panel-width, 50vw);
+  min-width: 360px;
+  max-width: 68vw;
+  box-shadow: 8px 0 28px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme='dark'] .mindmap-drawer-shell.is-open {
+  box-shadow: 10px 0 34px rgba(0, 0, 0, 0.36);
+}
+
+.mindmap-drawer-shell.is-resizing {
+  transition: none;
+}
+
+@keyframes mindmapDrawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.mindmap-pane {
+  width: 100%;
+  height: 100%;
+  min-width: 340px;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-panel);
+  background-image: radial-gradient(color-mix(in srgb, var(--text) 11%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+  border-right: 1px solid var(--stroke);
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  animation: mindmapDrawerSlideIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme='dark'] .mindmap-pane {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.085) 1px, transparent 1px);
+}
+
+/* Whisper-light top-left section badge */
+.mm-floating-badge {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
+  border: 1px solid var(--stroke);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  font-size: 12px;
+  color: var(--text);
+  max-width: 240px;
+}
+
+.mindmap-section-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.mm-floating-badge-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mm-floating-badge-count {
+  font-size: 11px;
+  color: var(--text-muted, var(--text-secondary));
+  padding-left: 6px;
+  border-left: 1px solid var(--stroke);
+  flex: none;
+}
+
+.mm-floating-add {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--hover);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex: none;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.mm-floating-add:hover {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+/* Multi-select floating batch bar */
+.mm-batch-bar {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  background: #181c23;
+  color: #f8fafc;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+  font-size: 11.5px;
+}
+
+:root[data-theme='dark'] .mm-batch-bar {
+  background: #2b3342;
+  border: 1px solid var(--stroke-strong);
+}
+
+.mm-batch-count {
+  font-weight: 600;
+  margin-right: 4px;
+  color: #7cc8ff;
+}
+
+.mm-batch-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #e2e8f0;
+  font-size: 11.5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.mm-batch-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.mm-batch-btn.is-danger:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #fca5a5;
+}
+
+/* Concise bottom-left gesture hint */
+.mm-gesture-hint {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 7;
+  max-width: calc(100% - 370px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-muted, var(--text-secondary));
+  background: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+/* Minimal bottom-right floating HUD */
+.mm-hud {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  border: 1px solid var(--stroke);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+}
+
+.mm-hud-btn {
+  height: 26px;
+  min-width: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.mm-hud-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.mm-hud-btn.is-active {
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent));
+  color: var(--accent-ink, var(--accent));
+  font-weight: 600;
+}
+
+.mm-hud-zoom-label {
+  min-width: 40px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mm-hud-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--stroke);
+  margin: 0 2px;
+}
+
+/* Viewport & Transform Layer */
+.mindmap-viewport {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  cursor: default;
+  touch-action: none;
+}
+
+.mindmap-viewport.is-hand-mode {
+  cursor: grab;
+}
+
+.mindmap-viewport.is-panning {
+  cursor: grabbing !important;
+}
+
+.mm-marquee {
+  position: absolute;
+  border: 1.5px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.mm-transform-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.mm-transform-layer.is-animating {
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mindmap-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 40px 56px;
+}
+
+.mindmap-edges {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.mm-edge {
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  opacity: 0.34;
+  transition: opacity 0.16s ease, stroke-width 0.16s ease;
+}
+
+.mm-edge.is-active {
+  opacity: 0.92;
+  stroke-width: 2.35;
+}
+
+/* Tree Layout */
+.mm-branch {
+  display: flex;
+  align-items: center;
+  gap: 44px;
+  position: relative;
+  z-index: 2;
+}
+
+.mm-children {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  justify-content: center;
+}
+
+.mm-node-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.mm-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 112px;
+  max-width: 224px;
+  padding: 8px 13px;
+  border-radius: 10px;
+  background: var(--bg-elevated, #ffffff);
+  border: 1.5px solid var(--stroke);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.045);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  position: relative;
+  transition:
+    transform 0.12s ease,
+    border-color 0.12s ease,
+    box-shadow 0.12s ease,
+    background 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.mm-node:hover {
+  transform: translateY(-1px);
+  border-color: var(--stroke-strong);
+  box-shadow: 0 5px 14px rgba(15, 23, 42, 0.08);
+}
+
+.mm-node.is-root {
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--node-tint, var(--accent-soft));
+  border-color: var(--node-color, var(--accent));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--node-color, var(--accent)) 16%, transparent);
+}
+
+.mm-node.is-selected {
+  background: var(--node-color, var(--accent));
+  border-color: var(--node-color, var(--accent));
+  color: #ffffff;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--node-color, var(--accent)) 34%, transparent);
+}
+
+.mm-node.is-multi-selected:not(.is-selected) {
+  border-color: var(--accent);
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 12%, transparent));
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.mm-node.is-selected.is-multi-selected {
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 34%, transparent),
+    0 6px 16px rgba(0, 120, 212, 0.28);
+}
+
+.mm-node.is-on-path:not(.is-selected):not(.is-root):not(.is-multi-selected) {
+  border-color: color-mix(in srgb, var(--node-color, var(--accent)) 56%, var(--stroke));
+  background: color-mix(in srgb, var(--node-color, var(--accent)) 7%, var(--bg-elevated));
+}
+
+/* XMind Drag & Drop Visual Indicators */
+.mm-node.is-dragging-source {
+  opacity: 0.36;
+  border-style: dashed;
+}
+
+.mm-node.is-drop-into {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--accent) 32%, transparent) !important;
+  transform: scale(1.03);
+}
+
+.mm-node.is-drop-into::after {
+  content: '松手成为子级';
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 3px 10px rgba(0, 120, 212, 0.3);
+  z-index: 30;
+}
+
+.mm-node.is-drop-before::before,
+.mm-node.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent);
+  pointer-events: none;
+  z-index: 30;
+}
+
+.mm-node.is-drop-before::before {
+  top: -7px;
+}
+
+.mm-node.is-drop-after::after {
+  bottom: -7px;
+}
+
+/* Floating Drag Ghost */
+.mm-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 200;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 10px 26px rgba(0, 120, 212, 0.36);
+  opacity: 0.94;
+  white-space: nowrap;
+}
+
+.mm-drag-ghost-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  font-size: 11px;
+}
+
+.mm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.mm-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mm-badge-icon {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.8;
+  flex: none;
+}
+
+.mm-badge-icon.is-fav {
+  color: #f59e0b;
+}
+
+.mm-node.is-selected .mm-badge-icon.is-fav {
+  color: #fde68a;
+}
+
+.mm-rename-input {
+  width: 140px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  border: none;
+  outline: none;
+  background: rgba(255, 255, 255, 0.94);
+  color: #181c23;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.mm-collapse-btn {
+  position: absolute;
+  right: -11px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-elevated, #ffffff);
+  border: 1.5px solid var(--stroke-strong);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 4;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.mm-collapse-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.mm-add-btn {
+  position: absolute;
+  right: -28px;
+  top: 50%;
+  transform: translateY(-50%) scale(0.85);
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: 0 2px 8px rgba(0, 120, 212, 0.35);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.mm-node-wrap:hover .mm-add-btn {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%) scale(1);
+}
+
+.mm-node-wrap.no-children .mm-add-btn {
+  right: -11px;
+}
+
+.mindmap-empty {
+  padding: 40px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+@media (max-width: 960px) {
+  .mm-gesture-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .mindmap-drawer-shell.is-open {
+    position: absolute;
+    inset: 0;
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    z-index: 30;
+  }
+}

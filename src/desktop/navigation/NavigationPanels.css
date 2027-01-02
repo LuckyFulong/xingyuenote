@@ -48,6 +48,33 @@
 
 .pages-panel .panel-head-actions {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pages-panel .panel-head .icon-btn.xs,
+.pages-panel .panel-head .pages-sort-btn {
+  color: var(--text-muted, var(--text-secondary));
+  opacity: 0.54;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.pages-panel .panel-head .icon-btn.xs:hover,
+.pages-panel .panel-head .pages-sort-btn:hover {
+  opacity: 1;
+  color: var(--text);
+}
+
+.pages-panel .panel-head .icon-btn.xs.is-active,
+.pages-panel .panel-head .pages-sort-btn.is-active {
+  opacity: 0.92;
+}
+
+.pages-panel .pages-mindmap-trigger.is-active {
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent));
+  color: var(--accent-ink, var(--accent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent);
 }
 
 .pages-panel .page-add-block {
@@ -190,14 +217,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  width: 26px;
   height: 26px;
-  padding: 0 7px;
+  padding: 0;
   border-radius: 6px;
-  border: 1px solid var(--stroke);
-  background: var(--bg-elevated);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-secondary);
-  font-size: 11.5px;
   cursor: pointer;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
@@ -205,7 +231,6 @@
 .pages-sort-btn:hover {
   background: var(--hover);
   color: var(--text);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--stroke));
 }
 
 .pages-sort-btn.is-active {

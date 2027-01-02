@@ -101,6 +101,7 @@ export const useStore = create<EditorState>()((set, get) => ({
   calendarOpen: false,
   graphOpen: false,
   galleryOpen: false,
+  mindmapOpen: false,
   outlineOpen: false,
   readMode: getUiPreferences().defaultReadModeOnLaunch,
   splitPageId: null,

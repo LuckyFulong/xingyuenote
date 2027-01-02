@@ -295,19 +295,22 @@
   border-radius: 7px;
   border: 0;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-muted, var(--text-secondary));
+  opacity: 0.48;
   display: inline-grid;
   place-items: center;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
 }
 
 .canvas-top-icon-btn:hover {
+  opacity: 1;
   background: var(--hover);
   color: var(--text);
 }
 
 .canvas-top-icon-btn.is-active {
+  opacity: 0.94;
   background: var(--selection);
   color: var(--accent-ink);
 }

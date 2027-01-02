@@ -110,6 +110,7 @@ export interface EditorState {
   calendarOpen: boolean;
   graphOpen: boolean;
   galleryOpen: boolean;
+  mindmapOpen: boolean;
   outlineOpen: boolean;
   readMode: boolean;
   splitPageId: string | null;
@@ -319,6 +320,7 @@ export interface EditorState {
   toggleCalendar: (open?: boolean) => void;
   toggleGraph: (open?: boolean) => void;
   toggleGallery: (open?: boolean) => void;
+  toggleMindmap: (open?: boolean) => void;
   toggleOutline: (open?: boolean) => void;
   toggleReadMode: (open?: boolean) => void;
   openSplitPage: (pageId: string | null) => void;

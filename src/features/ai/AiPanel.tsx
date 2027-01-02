@@ -4,7 +4,6 @@ import {
   ArrowSwap24Regular,
   ArrowUndo24Regular,
   Copy24Regular,
-  Delete24Regular,
   Dismiss24Regular,
   DocumentAdd24Regular,
   DocumentText24Regular,
@@ -1209,6 +1208,33 @@ export function AiPanel() {
     })
     : null;
 
+  const handleNewChat = () => {
+    const hadSession =
+      messages.length > 0
+      || Boolean(streamingMsg)
+      || loading
+      || Boolean(error)
+      || Boolean(workflowNotice)
+      || mentionedPageIds.length > 0
+      || Boolean(input.trim());
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setActiveMode('chat');
+    setMessages([]);
+    setStreamingMsg(null);
+    setLoading(false);
+    setError(null);
+    setWorkflowNotice(null);
+    setWorkflowProgress(null);
+    setPendingReplaceIdx(null);
+    setMentionedPageIds([]);
+    setMentionPickerOpen(false);
+    setMentionQuery('');
+    setInput('');
+    if (hadSession) notify('已开启新对话');
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
   return (
     <aside className="side-inspector ai-panel" aria-label="AI 助手">
       <div className="side-inspector-head">
@@ -1236,21 +1262,19 @@ export function AiPanel() {
             整理
           </button>
         </div>
-        {activeMode === 'chat' && messages.length > 0 && (
-          <button
-            type="button"
-            className="icon-btn xs"
-            title="清空对话"
-            aria-label="清空对话"
-            onClick={() => {
-              setMessages([]);
-              setError(null);
-              setPendingReplaceIdx(null);
-            }}
-          >
-            <FluentIcon icon={Delete24Regular} size={15} />
-          </button>
-        )}
+        <button
+          type="button"
+          className="icon-btn xs"
+          title="新建对话"
+          aria-label="新建对话"
+          onClick={handleNewChat}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5" />
+            <path d="M16 5h6" />
+            <path d="M19 2v6" />
+          </svg>
+        </button>
         <button
           type="button"
           className="icon-btn xs"

@@ -2,34 +2,45 @@ import { useCallback, useEffect, useState } from 'react';
 
 const SECTIONS_W_KEY = 'mynote.sectionsPanelWidth';
 const PAGES_W_KEY = 'mynote.pagesPanelWidth';
+const MINDMAP_W_KEY = 'mynote.mindmapPanelWidth.v3';
 const INSPECTOR_W_KEY = 'mynote.rightInspectorWidth';
 
-export type PanelResizeTarget = 'sections' | 'pages' | 'inspector';
+export type PanelResizeTarget = 'sections' | 'pages' | 'mindmap' | 'inspector';
 
 interface PanelWidths {
   sections: number;
   pages: number;
+  mindmap: number;
   inspector: number;
 }
 
-const BOUNDS: Record<PanelResizeTarget, { min: number; max: number; fallback: number }> = {
-  sections: { min: 170, max: 320, fallback: 218 },
-  pages: { min: 210, max: 420, fallback: 272 },
-  inspector: { min: 280, max: 560, fallback: 340 },
-};
+function mindmapBounds(): { min: number; max: number; fallback: number } {
+  const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1440;
+  const max = Math.max(760, Math.round(vw * 0.68));
+  const fallback = Math.min(max, Math.max(460, Math.round(vw * 0.50)));
+  return { min: 360, max, fallback };
+}
+
+function getBounds(target: PanelResizeTarget): { min: number; max: number; fallback: number } {
+  if (target === 'mindmap') return mindmapBounds();
+  if (target === 'sections') return { min: 170, max: 320, fallback: 218 };
+  if (target === 'pages') return { min: 210, max: 420, fallback: 272 };
+  return { min: 280, max: 560, fallback: 340 };
+}
 
 function clampWidth(target: PanelResizeTarget, value: number): number {
-  const { min, max, fallback } = BOUNDS[target];
+  const { min, max, fallback } = getBounds(target);
   if (!Number.isFinite(value)) return fallback;
   return Math.round(Math.min(max, Math.max(min, value)));
 }
 
 function readStoredWidth(key: string, target: PanelResizeTarget): number {
+  const bounds = getBounds(target);
   try {
     const raw = Number(localStorage.getItem(key));
-    return raw > 0 ? clampWidth(target, raw) : BOUNDS[target].fallback;
+    return raw > 0 ? clampWidth(target, raw) : bounds.fallback;
   } catch {
-    return BOUNDS[target].fallback;
+    return bounds.fallback;
   }
 }
 
@@ -37,6 +48,7 @@ export function usePanelWidths() {
   const [widths, setWidths] = useState<PanelWidths>(() => ({
     sections: readStoredWidth(SECTIONS_W_KEY, 'sections'),
     pages: readStoredWidth(PAGES_W_KEY, 'pages'),
+    mindmap: readStoredWidth(MINDMAP_W_KEY, 'mindmap'),
     inspector: readStoredWidth(INSPECTOR_W_KEY, 'inspector'),
   }));
   const [resizing, setResizing] = useState<PanelResizeTarget | null>(null);
@@ -45,6 +57,7 @@ export function usePanelWidths() {
     try {
       localStorage.setItem(SECTIONS_W_KEY, String(widths.sections));
       localStorage.setItem(PAGES_W_KEY, String(widths.pages));
+      localStorage.setItem(MINDMAP_W_KEY, String(widths.mindmap));
       localStorage.setItem(INSPECTOR_W_KEY, String(widths.inspector));
     } catch {
       /* noop */
