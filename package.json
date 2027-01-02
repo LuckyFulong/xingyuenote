@@ -1,6 +1,6 @@
 {
   "name": "xingyuenote",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "license": "MIT",
   "type": "module",
   "description": "XingYueNote (星月笔记) - a OneNote-style freeform rich text notebook with a Windows 11 Fluent UI",
