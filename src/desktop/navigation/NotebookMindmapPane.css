@@ -126,12 +126,45 @@
   color: #ffffff;
 }
 
-/* Multi-select floating batch bar */
-.mm-batch-bar {
+/* Top-right floating controls (batch bar + explicit close button) */
+.mm-top-right-controls {
   position: absolute;
   top: 12px;
   right: 14px;
   z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mm-floating-close {
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  background: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.mm-floating-close:hover {
+  background: var(--bg-elevated);
+  border-color: var(--stroke-strong);
+  color: var(--text);
+}
+
+/* Multi-select floating batch bar */
+.mm-batch-bar {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;

@@ -124,6 +124,9 @@ export interface EditorState {
   railOpen: boolean;
   sectionPanelOpen: boolean;
   pagePanelOpen: boolean;
+  trashSidebarOpen: boolean;
+  sidebarLastExpanded: { railOpen: boolean; pagePanelOpen: boolean };
+  mindmapSavedPagePanelOpen: boolean | null;
   toast: string | null;
   bootError: string | null;
   /** Storage is unavailable; the app is showing an in-memory demo notebook. */
@@ -338,9 +341,12 @@ export interface EditorState {
   lockAllProtected: (options?: { silent?: boolean }) => void;
   toggleSettings: (open?: boolean) => void;
   toggleTrash: (open?: boolean, focusId?: string | null) => void;
-  toggleRail: () => void;
+  toggleRail: (open?: boolean) => void;
   toggleSectionPanel: () => void;
-  togglePagePanel: () => void;
+  togglePagePanel: (open?: boolean) => void;
+  toggleTrashSidebar: (open?: boolean) => void;
+  toggleSidebarSmart: (isSidebarLayout: boolean) => void;
+  ensureNarrowDrawerPanels: (isSidebarLayout: boolean) => void;
   markConflict: (pageIds?: string[]) => void;
   dismissConflict: () => void;
   setImporting: (active: boolean) => void;

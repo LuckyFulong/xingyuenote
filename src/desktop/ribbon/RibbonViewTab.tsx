@@ -2,7 +2,6 @@ import { useRef } from 'react';
 import {
   BookOpen20Regular,
   ChevronDown12Regular,
-  DocumentText20Regular,
   Grid20Regular,
   GridDots20Regular,
   LockClosed20Regular,
@@ -17,7 +16,6 @@ import {
 import { FluentIcon } from '../../shared/ui/FluentIcon';
 import { Popover } from '../../shared/ui/Popover';
 import { useStore } from '../../store';
-import { toggleNavigationLayout, useUiPreferences } from '../../features/settings/uiPreferences';
 import type { PaperStyle } from '../../types';
 import type { RibbonPanel } from './ribbonConstants';
 import { Group, IconButton } from './RibbonPrimitives';
@@ -32,10 +30,6 @@ const PAPER_OPTIONS = [
 interface RibbonViewTabProps {
   panel: RibbonPanel;
   setPanel: (panel: RibbonPanel) => void;
-  railOpen: boolean;
-  toggleRail: () => void;
-  pagePanelOpen: boolean;
-  togglePagePanel: () => void;
   paper: PaperStyle;
   setPaper: (paper: PaperStyle) => void;
   outlineNumbering: boolean;
@@ -54,10 +48,6 @@ interface RibbonViewTabProps {
 export function RibbonViewTab({
   panel,
   setPanel,
-  railOpen,
-  toggleRail,
-  pagePanelOpen,
-  togglePagePanel,
   paper,
   setPaper,
   outlineNumbering,
@@ -73,8 +63,6 @@ export function RibbonViewTab({
   onToggleDock,
 }: RibbonViewTabProps) {
   const anchorPaper = useRef<HTMLButtonElement>(null);
-  const uiPrefs = useUiPreferences();
-  const isSidebarLayout = uiPrefs.navigationLayout === 'sidebar';
   const readMode = useStore((s) => s.readMode);
   const toggleReadMode = useStore((s) => s.toggleReadMode);
   const splitPageId = useStore((s) => s.splitPageId);
@@ -99,45 +87,6 @@ export function RibbonViewTab({
 
   return (
     <>
-      <Group label="面板">
-        <button
-          className={`ribbon-toggle ribbon-tile--keep-label ${isSidebarLayout ? 'is-on' : ''}`}
-          title={isSidebarLayout ? '当前为侧边三栏，点击切换为顶部两栏' : '切换为侧边三栏布局（笔记本树 + 页面栏 + 正文）'}
-          aria-pressed={isSidebarLayout}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            const next = toggleNavigationLayout();
-            if (next === 'sidebar' && !railOpen) toggleRail();
-          }}
-        >
-          <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="2" y="3" width="14" height="12" rx="2" />
-            <line x1="6.2" y1="3" x2="6.2" y2="15" />
-            <line x1="10.4" y1="3" x2="10.4" y2="15" />
-          </svg>
-          <span>三栏布局</span>
-        </button>
-        <button
-          className={`ribbon-toggle ribbon-tile--keep-label ${railOpen ? 'is-on' : ''}`}
-          title="切换笔记本栏"
-          aria-pressed={railOpen}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={toggleRail}
-        >
-          <FluentIcon icon={BookOpen20Regular} size={18} />
-          <span>笔记本栏</span>
-        </button>
-        <button
-          className={`ribbon-toggle ribbon-tile--keep-label ${pagePanelOpen ? 'is-on' : ''}`}
-          title="切换页面栏"
-          aria-pressed={pagePanelOpen}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={togglePagePanel}
-        >
-          <FluentIcon icon={DocumentText20Regular} size={18} />
-          <span>页面栏</span>
-        </button>
-      </Group>
       <Group label="纸张">
         <div className="ribbon-popover-wrap">
           <button

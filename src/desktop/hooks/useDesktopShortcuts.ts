@@ -7,7 +7,7 @@ import { isTauriRuntime, tauriInvoke } from '../../platform';
 import { isPageLocked } from '../../security';
 import { useStore } from '../../store';
 import { isShortcutActive, loadShortcutEnabledMap, loadShortcuts } from '../../features/settings/shortcutsConfig';
-import { toggleFocusWritingMode } from '../../features/settings/uiPreferences';
+import { getUiPreferences, toggleFocusWritingMode } from '../../features/settings/uiPreferences';
 
 interface DesktopShortcutsOptions {
   isNarrow: boolean;
@@ -60,12 +60,48 @@ export function useDesktopShortcuts({
       const curPage = state.pages.find((p) => p.id === state.currentPageId);
       const curSection = curPage ? state.sections.find((s) => s.id === curPage.sectionId) : undefined;
       const pageLocked = isPageLocked(curPage, curSection, state.unlockedIds);
-      const modalOpen = Boolean(
+      const matchesToggleSidebar = isShortcutActive(event, customShortcuts, shortcutEnabled, 'toggleSidebar')
+        || (
+          shortcutEnabled.toggleSidebar
+          && customShortcuts.toggleSidebar.toLowerCase() === 'ctrl+\\'
+          && mod
+          && !event.shiftKey
+          && !event.altKey
+          && event.code === 'Backslash'
+        );
+      const runToggleSidebar = () => {
+        const isSidebarLayout = getUiPreferences().navigationLayout === 'sidebar';
+        if (isNarrow) {
+          if (!mobileNavigationOpen) {
+            state.ensureNarrowDrawerPanels(isSidebarLayout);
+            setMobileNavigationOpen(true);
+          } else {
+            setMobileNavigationOpen(false);
+          }
+        } else {
+          state.toggleSidebarSmart(isSidebarLayout);
+        }
+      };
+      const realModalOpen = Boolean(
         state.lightbox || state.linkPicker || state.settingsOpen ||
-        state.trashOpen || state.lockPromptTarget ||
+        state.lockPromptTarget ||
         document.querySelector('[role="dialog"][aria-modal="true"]'),
       );
+      const modalOpen = realModalOpen || state.trashOpen;
       if (modalOpen) {
+        if (state.trashOpen && !realModalOpen && !getUiPreferences().focusWritingMode && matchesToggleSidebar) {
+          const t = event.target instanceof HTMLElement ? event.target : null;
+          const a = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          const inMenu = Boolean(
+            t?.closest('[role="menu"], .context-menu, .popover, .slash-menu')
+            || a?.closest('[role="menu"], .context-menu, .popover, .slash-menu'),
+          );
+          if (!inMenu) {
+            event.preventDefault();
+            runToggleSidebar();
+            return;
+          }
+        }
         if (state.settingsOpen && isShortcutActive(event, customShortcuts, shortcutEnabled, 'openSettings')) {
           event.preventDefault();
           state.toggleSettings(false);
@@ -183,6 +219,13 @@ export function useDesktopShortcuts({
         event.preventDefault();
         const next = toggleFocusWritingMode();
         state.notify(next ? '已进入专注写作模式（按 Esc 退出）' : '已退出专注写作模式');
+        return;
+      }
+
+      if (matchesToggleSidebar) {
+        if (getUiPreferences().focusWritingMode || inOverlayWidget) return;
+        event.preventDefault();
+        runToggleSidebar();
         return;
       }
 

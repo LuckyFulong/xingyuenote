@@ -3,6 +3,7 @@ import {
   Add24Regular,
   Copy24Regular,
   Delete24Regular,
+  Dismiss24Regular,
   Edit24Regular,
   LockClosed24Regular,
   LockOpen24Regular,
@@ -928,37 +929,49 @@ export function NotebookMindmapPane() {
         </div>
       )}
 
-      {/* Multi-select floating batch bar */}
-      {selectedIds.length >= 2 && !demoMode && (
-        <div className="mm-batch-bar" role="toolbar" aria-label="多选批量操作">
-          <span className="mm-batch-count">已选 {selectedIds.length} 项</span>
-          <button type="button" className="mm-batch-btn" onClick={handleBatchPin} title="批量置顶或取消置顶">
-            置顶
-          </button>
-          <button type="button" className="mm-batch-btn" onClick={handleBatchFold} title="批量折叠或展开子页面">
-            折叠
-          </button>
-          <button
-            type="button"
-            className="mm-batch-btn is-danger"
-            onClick={() => {
-              void handleDeleteSelected();
-            }}
-            title="删除已选页面 (Delete)"
-          >
-            删除
-          </button>
-          <button
-            type="button"
-            className="mm-batch-btn"
-            onClick={() => setSelectedIds(currentPageId ? [currentPageId] : [])}
-            title="取消多选 (Esc)"
-            aria-label="取消多选"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      {/* Top-right floating controls (batch bar + explicit close button) */}
+      <div className="mm-top-right-controls">
+        {selectedIds.length >= 2 && !demoMode && (
+          <div className="mm-batch-bar" role="toolbar" aria-label="多选批量操作">
+            <span className="mm-batch-count">已选 {selectedIds.length} 项</span>
+            <button type="button" className="mm-batch-btn" onClick={handleBatchPin} title="批量置顶或取消置顶">
+              置顶
+            </button>
+            <button type="button" className="mm-batch-btn" onClick={handleBatchFold} title="批量折叠或展开子页面">
+              折叠
+            </button>
+            <button
+              type="button"
+              className="mm-batch-btn is-danger"
+              onClick={() => {
+                void handleDeleteSelected();
+              }}
+              title="删除已选页面 (Delete)"
+            >
+              删除
+            </button>
+            <button
+              type="button"
+              className="mm-batch-btn"
+              onClick={() => setSelectedIds(currentPageId ? [currentPageId] : [])}
+              title="取消多选 (Esc)"
+              aria-label="取消多选"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+        <button
+          type="button"
+          className="mm-floating-close"
+          title="关闭分区导图 (Ctrl+M)"
+          aria-label="关闭分区导图"
+          onClick={() => toggleMindmap(false)}
+        >
+          <FluentIcon icon={Dismiss24Regular} size={13} />
+          <span>关闭导图</span>
+        </button>
+      </div>
 
       {/* Infinite Pan, Cursor-Zoom & Marquee Viewport */}
       <div

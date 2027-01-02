@@ -683,6 +683,7 @@ input[aria-invalid='true'],
   width: 28px;
   height: 28px;
   color: var(--text-secondary);
+  -webkit-app-region: no-drag;
 }
 
 .window-controls {
@@ -797,6 +798,7 @@ input[aria-invalid='true'],
 }
 
 .workspace {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -5281,6 +5283,10 @@ img.remote-image-missing {
 
 .app-shell.is-docked .titlebar-utilities {
   gap: 2px;
+}
+
+.app-shell.is-docked .is-hide-when-docked {
+  display: none;
 }
 
 .app-shell.is-docked .titlebar-utilities .icon-btn.is-hide-when-docked {

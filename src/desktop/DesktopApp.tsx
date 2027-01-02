@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
-import { Dismiss24Regular, Navigation24Regular } from '@fluentui/react-icons';
 import { useStore } from '../store';
+import { hasAnyLeftSidebarOpen } from '../store/sidebarState';
 import { isTauriRuntime, tauriInvoke } from '../platform';
 import { TitleBar } from './navigation/TitleBar';
 import { NotebookPicker } from './navigation/NotebookPicker';
@@ -8,6 +8,7 @@ import { NotebookTreePanel } from './navigation/NotebookTreePanel';
 import { SectionTabs } from './navigation/SectionTabs';
 import { PagesPanel } from './navigation/PagesPanel';
 import { NotebookMindmapPane } from './navigation/NotebookMindmapPane';
+import { SidebarPeekDrawer } from './navigation/SidebarPeekDrawer';
 import { Ribbon } from './ribbon/Ribbon';
 import { Canvas } from './canvas/Canvas';
 import { SplitReferencePane } from './canvas/SplitReferencePane';
@@ -26,7 +27,6 @@ import { EquationEditorGate, LazyAiPanel, LazyGalleryModal, LazyGraphViewModal, 
 import { SaveStatus } from '../shared/ui/SaveStatus';
 import { LockPromptDialog } from '../shared/ui/LockPromptDialog';
 import { ConfirmDialog } from '../shared/ui/ConfirmDialog';
-import { FluentIcon } from '../shared/ui/FluentIcon';
 import { GlobalVoiceRecorderPill } from '../features/audio/GlobalVoiceRecorderPill';
 import { InlineAttachmentController } from '../features/blocks/InlineAttachmentController';
 import '../styles/desktop.css';
@@ -47,10 +47,15 @@ export default function DesktopApp() {
   const currentPageId = useStore((s) => s.currentPageId);
   const pagePanelOpen = useStore((s) => s.pagePanelOpen);
   const trashOpen = useStore((s) => s.trashOpen);
+  const trashSidebarOpen = useStore((s) => s.trashSidebarOpen);
   const galleryOpen = useStore((s) => s.galleryOpen);
   const mindmapOpen = useStore((s) => s.mindmapOpen);
   const historyPageId = useStore((s) => s.historyPageId);
   const replacing = useStore((s) => s.replacing);
+  const settingsOpen = useStore((s) => s.settingsOpen);
+  const lightbox = useStore((s) => s.lightbox);
+  const linkPicker = useStore((s) => s.linkPicker);
+  const lockPromptTarget = useStore((s) => s.lockPromptTarget);
   const searchOpen = useStore((s) => s.searchOpen);
   const tagSummaryOpen = useStore((s) => s.tagSummaryOpen);
   const todosOpen = useStore((s) => s.todosOpen);
@@ -58,6 +63,7 @@ export default function DesktopApp() {
   const calendarOpen = useStore((s) => s.calendarOpen);
   const readMode = useStore((s) => s.readMode);
   const splitPageId = useStore((s) => s.splitPageId);
+  const toggleRail = useStore((s) => s.toggleRail);
   const toggleTodos = useStore((s) => s.toggleTodos);
   const toggleCalendar = useStore((s) => s.toggleCalendar);
   const currentNotebookName = useStore((s) => s.notebooks.find((n) => n.id === s.currentNotebookId)?.name ?? '');
@@ -120,7 +126,14 @@ export default function DesktopApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [demoMode, focusWritingMode]);
 
-  const hasDrawerPanels = pagePanelOpen || (isSidebarLayout && railOpen);
+  const sectionsOpen = isSidebarLayout && railOpen && !trashOpen;
+  const pagesOrTrashOpen = trashOpen ? trashSidebarOpen : pagePanelOpen;
+  const isThreeColumnActive = sectionsOpen && pagePanelOpen;
+  const hasAnyLeftSidebar = hasAnyLeftSidebarOpen(
+    { railOpen, pagePanelOpen, trashOpen, trashSidebarOpen },
+    isSidebarLayout,
+  );
+  const hasDrawerPanels = hasAnyLeftSidebar;
   const rightInspectorOpen = searchOpen || tagSummaryOpen || todosOpen || aiPanelOpen || calendarOpen;
   const { widths, resizing, startResize } = usePanelWidths();
 
@@ -138,6 +151,26 @@ export default function DesktopApp() {
     currentPageId,
     hasDrawerPanels,
   });
+  const handleToggleMobileNavigation = useCallback(() => {
+    setMobileNavigationOpen((open) => {
+      if (!open) {
+        useStore.getState().ensureNarrowDrawerPanels(isSidebarLayout);
+        return true;
+      }
+      return false;
+    });
+  }, [isSidebarLayout, setMobileNavigationOpen]);
+  const peekEnabled = !isNarrow
+    && !focusWritingMode
+    && !docked
+    && !replacing
+    && !trashOpen
+    && !hasAnyLeftSidebar
+    && !resizing
+    && !settingsOpen
+    && !lightbox
+    && !linkPicker
+    && !lockPromptTarget;
   useDesktopClipboard();
   useDesktopIntegration();
   useDesktopShortcuts({
@@ -149,7 +182,7 @@ export default function DesktopApp() {
 
   return (
     <div
-      className={`app-shell ${demoMode ? 'is-demo' : ''} ${readMode ? 'is-read-mode' : ''} ${rightInspectorOpen && !isNarrow ? 'has-right-inspector' : ''} ${docked ? 'is-docked' : ''} ${isSidebarLayout && railOpen ? 'is-three-column' : ''}`}
+      className={`app-shell ${demoMode ? 'is-demo' : ''} ${readMode ? 'is-read-mode' : ''} ${rightInspectorOpen && !isNarrow ? 'has-right-inspector' : ''} ${docked ? 'is-docked' : ''} ${isThreeColumnActive ? 'is-three-column' : ''}`}
       ref={shellRef}
       style={{
         '--sections-panel-width': `${widths.sections}px`,
@@ -172,6 +205,10 @@ export default function DesktopApp() {
             onOpenTodos={() => toggleTodos()}
             docked={docked}
             onToggleDock={() => { void applyDock(!docked); }}
+            isNarrow={isNarrow}
+            mobileNavigationOpen={mobileNavigationOpen}
+            onToggleMobileNavigation={handleToggleMobileNavigation}
+            navigationToggleRef={navigationToggleRef}
           />
         )}
         {!focusWritingMode && (
@@ -184,26 +221,13 @@ export default function DesktopApp() {
         )}
         {!focusWritingMode && (!isSidebarLayout || isNarrow) && (
           <div className={`notebook-navigation ${isSidebarLayout ? 'is-sidebar-mobile' : ''}`}>
-            {hasDrawerPanels && (
-              <button
-                className="mobile-navigation-toggle"
-                ref={navigationToggleRef}
-                type="button"
-                aria-expanded={mobileNavigationOpen}
-                aria-controls="mobile-navigation-drawer"
-                aria-label={mobileNavigationOpen ? '关闭导航' : '打开导航'}
-                onClick={() => setMobileNavigationOpen((open) => !open)}
-              >
-                <FluentIcon icon={mobileNavigationOpen ? Dismiss24Regular : Navigation24Regular} size={18} />
-              </button>
-            )}
             {isSidebarLayout ? (
               <span className="sidebar-mobile-breadcrumb">
                 {currentNotebookName}{currentSectionName ? ` / ${currentSectionName}` : ''}
               </span>
             ) : (
               <>
-                {railOpen && <NotebookPicker />}
+                <NotebookPicker />
                 <SectionTabs />
               </>
             )}
@@ -244,42 +268,74 @@ export default function DesktopApp() {
             }
           }}
         >
-          {isSidebarLayout && railOpen && !trashOpen && (
-            <>
+          {isSidebarLayout && !trashOpen && (
+            <div
+              className={`sidebar-panel-shell is-sections ${sectionsOpen ? 'is-open' : ''} ${resizing === 'sections' ? 'is-resizing' : ''}`}
+              aria-hidden={!sectionsOpen}
+            >
               <NotebookTreePanel />
-              {!isNarrow && (
-                <div
-                  className={`panel-resizer ${resizing === 'sections' ? 'is-active' : ''}`}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="调节笔记本栏宽度"
-                  onPointerDown={(event) => {
-                    event.preventDefault();
-                    startResize('sections', event.clientX);
-                  }}
-                />
-              )}
-            </>
+            </div>
           )}
-          {(pagePanelOpen || trashOpen) && (
-            <>
-              {trashOpen ? <TrashSidebarPanel /> : <PagesPanel />}
-              {!isNarrow && (
-                <div
-                  className={`panel-resizer ${resizing === 'pages' ? 'is-active' : ''}`}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="调节页面栏宽度"
-                  onPointerDown={(event) => {
-                    event.preventDefault();
-                    startResize('pages', event.clientX);
-                  }}
-                />
-              )}
-            </>
+          {sectionsOpen && !isNarrow && (
+            <div
+              className={`panel-resizer has-fold-handle ${resizing === 'sections' ? 'is-active' : ''} ${resizing ? 'is-any-resizing' : ''}`}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调节笔记本栏宽度"
+              onPointerDown={(event) => {
+                event.preventDefault();
+                startResize('sections', event.clientX);
+              }}
+            >
+              <button
+                type="button"
+                className="splitter-fold-pill"
+                title="收起笔记本树栏"
+                aria-label="收起笔记本树栏"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  toggleRail(false);
+                }}
+              >
+                ‹
+              </button>
+            </div>
+          )}
+          {isSidebarLayout && !railOpen && !trashOpen && pagePanelOpen && !isNarrow && !docked && (
+            <div className="rail-edge-expand-zone">
+              <button
+                type="button"
+                className="splitter-fold-pill is-expand"
+                title="展开笔记本树栏"
+                aria-label="展开笔记本树栏"
+                onClick={() => toggleRail(true)}
+              >
+                ›
+              </button>
+            </div>
+          )}
+          <div
+            className={`sidebar-panel-shell is-pages ${pagesOrTrashOpen ? 'is-open' : ''} ${resizing === 'pages' ? 'is-resizing' : ''}`}
+            aria-hidden={!pagesOrTrashOpen}
+          >
+            {trashOpen ? <TrashSidebarPanel /> : <PagesPanel />}
+          </div>
+          {pagesOrTrashOpen && !isNarrow && (
+            <div
+              className={`panel-resizer ${resizing === 'pages' ? 'is-active' : ''}`}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={trashOpen ? '调节回收站栏宽度' : '调节页面栏宽度'}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                startResize('pages', event.clientX);
+              }}
+            />
           )}
         </div>
         )}
+        <SidebarPeekDrawer enabled={peekEnabled} isSidebarLayout={isSidebarLayout} />
         {!focusWritingMode && !trashOpen && !galleryOpen && (
           <>
             <div

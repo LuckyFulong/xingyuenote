@@ -15,6 +15,7 @@ export type ShortcutActionId =
   | 'toggleGraph'
   | 'toggleAi'
   | 'toggleReadMode'
+  | 'toggleSidebar'
   | 'toggleFocusWriting'
   | 'syncNow'
   | 'openSettings'
@@ -39,8 +40,9 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
   { id: 'insertLink', category: '编辑与插入', label: '插入链接 / 双链', description: '打开链接选择器', defaultBinding: 'Ctrl+K', defaultEnabled: true },
   { id: 'insertEquation', category: '编辑与插入', label: '插入数学公式', description: '在光标处插入公式编辑器', defaultBinding: 'Alt+=', defaultEnabled: true },
   { id: 'quickNote', category: '面板与窗口', label: '新建快速笔记', description: '呼出速记浮窗随时记笔记（桌面端支持全局呼出）', defaultBinding: 'Ctrl+Alt+N', defaultEnabled: true, global: true },
+  { id: 'toggleSidebar', category: '面板与窗口', label: '收起 / 展开侧边栏', description: '智能收起或恢复左侧导航面板', defaultBinding: 'Ctrl+\\', defaultEnabled: true },
   { id: 'toggleReadMode', category: '面板与窗口', label: '切换只读阅读模式', description: '进入或退出防误触只读阅读模式', defaultBinding: 'Ctrl+Shift+R', defaultEnabled: false },
-  { id: 'toggleFocusWriting', category: '面板与窗口', label: '专注写作模式', description: '收起侧栏与顶栏专注写作', defaultBinding: 'Ctrl+\\', defaultEnabled: false },
+  { id: 'toggleFocusWriting', category: '面板与窗口', label: '专注写作模式', description: '收起侧栏与顶栏专注写作', defaultBinding: 'Ctrl+Alt+F', defaultEnabled: false },
   { id: 'syncNow', category: '面板与窗口', label: '立即多端同步', description: '立即触发当前同步通道同步', defaultBinding: 'Ctrl+Shift+S', defaultEnabled: false },
   { id: 'toggleTodos', category: '面板与窗口', label: '待办汇总面板', description: '打开或收起跨页面待办汇总', defaultBinding: 'Ctrl+1', defaultEnabled: false },
   { id: 'toggleTags', category: '面板与窗口', label: '查找标记面板', description: '打开或收起语义标记汇总', defaultBinding: 'Ctrl+2', defaultEnabled: false },

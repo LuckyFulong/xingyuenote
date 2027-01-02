@@ -260,11 +260,6 @@ export function Ribbon({
   const notify = useStore((s) => s.notify);
   const openLinkPicker = useStore((s) => s.openLinkPicker);
 
-  const railOpen = useStore((s) => s.railOpen);
-  const pagePanelOpen = useStore((s) => s.pagePanelOpen);
-  const toggleRail = useStore((s) => s.toggleRail);
-  const togglePagePanel = useStore((s) => s.togglePagePanel);
-
   const canUndo = useStore((s) => s.undoStack.length > 0);
   const canRedo = useStore((s) => s.redoStack.length > 0);
   const undo = useStore((s) => s.undo);
@@ -913,10 +908,6 @@ export function Ribbon({
             <RibbonViewTab
               panel={panel}
               setPanel={setPanel}
-              railOpen={railOpen}
-              toggleRail={toggleRail}
-              pagePanelOpen={pagePanelOpen}
-              togglePagePanel={togglePagePanel}
               paper={paper}
               setPaper={setPaper}
               outlineNumbering={outlineNumbering}

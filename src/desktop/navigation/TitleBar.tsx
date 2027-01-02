@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
   ArrowLeft24Regular,
   ArrowRight24Regular,
@@ -26,6 +26,7 @@ import { flushAutoSyncBeforeClose, getAutoSyncState, subscribeAutoSync } from '.
 import { isSyncChannelConfigured, loadSyncChannelConfigs, readActiveSyncChannel, readSyncEnabled, SYNC_SETTINGS_CHANGED_EVENT } from '../../syncChannels';
 import { runActiveCloudSync } from '../../cloudSyncActions';
 import { getLanServerStatus, type LanSyncServerStatus } from '../../lanSync';
+import { SidebarControlAnchor } from './SidebarControlAnchor';
 
 const THEME_CYCLE = ['light', 'dark', 'system'] as const;
 const THEME_LABELS = { light: '浅色', dark: '深色', system: '跟随系统' } as const;
@@ -33,10 +34,18 @@ const THEME_LABELS = { light: '浅色', dark: '深色', system: '跟随系统' }
 export function TitleBar({
   docked,
   onToggleDock,
+  isNarrow,
+  mobileNavigationOpen,
+  onToggleMobileNavigation,
+  navigationToggleRef,
 }: {
   onOpenTodos?: () => void;
   docked?: boolean;
   onToggleDock?: () => void;
+  isNarrow?: boolean;
+  mobileNavigationOpen?: boolean;
+  onToggleMobileNavigation?: () => void;
+  navigationToggleRef?: RefObject<HTMLButtonElement>;
 }) {
   const theme = useStore((s) => s.theme);
   const setTheme = useStore((s) => s.setTheme);
@@ -273,6 +282,13 @@ export function TitleBar({
             <span className="brand-name" data-tauri-drag-region>星月笔记</span>
           </div>
         </div>
+        <SidebarControlAnchor
+          isNarrow={isNarrow}
+          mobileNavigationOpen={mobileNavigationOpen}
+          onToggleMobileNavigation={onToggleMobileNavigation}
+          toggleButtonRef={navigationToggleRef}
+        />
+        <span className="titlebar-left-sep is-hide-when-docked" aria-hidden="true" />
         <div className="titlebar-nav-history">
           <button
             type="button"
@@ -482,7 +498,7 @@ export function TitleBar({
             aria-pressed={isSidebarLayout}
             onClick={() => {
               const next = toggleNavigationLayout();
-              if (next === 'sidebar' && !railOpen) toggleRail();
+              if (next === 'sidebar' && !railOpen) toggleRail(true);
               useStore.getState().notify(next === 'sidebar' ? '已切换为侧边三栏布局' : '已切换为顶部两栏布局');
             }}
           >

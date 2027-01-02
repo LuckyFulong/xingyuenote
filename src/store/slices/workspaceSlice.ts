@@ -58,6 +58,14 @@ import {
   ZOOM_KEY,
 } from '../helpers';
 import { storeRuntime } from '../runtime';
+import {
+  computeEnsureNarrowDrawerOpen,
+  computeLeaveMindmapPatch,
+  computeSmartSidebarToggle,
+  computeToggleMindmap,
+  computeTogglePagePanel,
+  computeToggleRail,
+} from '../sidebarState';
 import type { EditorState, StoreGet, StoreSet } from '../types';
 
 type WorkspaceSliceKeys =
@@ -116,6 +124,9 @@ type WorkspaceSliceKeys =
   | 'toggleRail'
   | 'toggleSectionPanel'
   | 'togglePagePanel'
+  | 'toggleTrashSidebar'
+  | 'toggleSidebarSmart'
+  | 'ensureNarrowDrawerPanels'
   | 'markConflict'
   | 'dismissConflict'
   | 'setImporting'
@@ -344,13 +355,22 @@ export function createWorkspaceSlice(set: StoreSet, get: StoreGet): Pick<EditorS
 
     toggleGallery(open) {
       const next = open ?? !get().galleryOpen;
-      set({ galleryOpen: next, ...(next ? { trashOpen: false, mindmapOpen: false } : {}) });
+      if (next) {
+        set({
+          galleryOpen: true,
+          trashOpen: false,
+          ...computeLeaveMindmapPatch(get()),
+          mindmapOpen: false,
+        });
+      } else {
+        set({ galleryOpen: false });
+      }
       if (next) void get().ensureAllBlocksLoaded();
     },
 
     toggleMindmap(open) {
-      const next = open ?? !get().mindmapOpen;
-      set({ mindmapOpen: next, ...(next ? { trashOpen: false, galleryOpen: false } : {}) });
+      const patch = computeToggleMindmap(get(), open);
+      if (Object.keys(patch).length > 0) set(patch);
     },
 
     toggleOutline(open) {
@@ -738,23 +758,50 @@ export function createWorkspaceSlice(set: StoreSet, get: StoreGet): Pick<EditorS
 
     toggleTrash(open, focusId = null) {
       const next = open ?? !get().trashOpen;
-      set({
-        trashOpen: next,
-        trashFocusId: next ? focusId : null,
-        ...(next ? { settingsOpen: false, galleryOpen: false, mindmapOpen: false } : {}),
-      });
+      if (next) {
+        set({
+          trashOpen: true,
+          trashFocusId: focusId,
+          trashSidebarOpen: true,
+          settingsOpen: false,
+          galleryOpen: false,
+          ...computeLeaveMindmapPatch(get()),
+          mindmapOpen: false,
+        });
+      } else {
+        set({
+          trashOpen: false,
+          trashFocusId: null,
+        });
+      }
     },
 
-    toggleRail() {
-      set({ railOpen: !get().railOpen });
+    toggleRail(open) {
+      const patch = computeToggleRail(get(), open);
+      if (Object.keys(patch).length > 0) set(patch);
     },
 
     toggleSectionPanel() {
       set({ sectionPanelOpen: !get().sectionPanelOpen });
     },
 
-    togglePagePanel() {
-      set({ pagePanelOpen: !get().pagePanelOpen });
+    togglePagePanel(open) {
+      const patch = computeTogglePagePanel(get(), open);
+      if (Object.keys(patch).length > 0) set(patch);
+    },
+
+    toggleTrashSidebar(open) {
+      set({ trashSidebarOpen: open ?? !get().trashSidebarOpen });
+    },
+
+    toggleSidebarSmart(isSidebarLayout) {
+      const patch = computeSmartSidebarToggle(get(), isSidebarLayout);
+      if (Object.keys(patch).length > 0) set(patch);
+    },
+
+    ensureNarrowDrawerPanels(isSidebarLayout) {
+      const patch = computeEnsureNarrowDrawerOpen(get(), isSidebarLayout);
+      if (Object.keys(patch).length > 0) set(patch);
     },
 
     markConflict(pageIds) {

@@ -598,6 +598,7 @@ export function createNotebookSlice(set: StoreSet, get: StoreGet): Pick<EditorSt
         historyLoading: true,
         historyError: null,
         pagePanelOpen: true,
+        mindmapSavedPagePanelOpen: null,
         selection: [],
         focusBlockId: null,
       });
