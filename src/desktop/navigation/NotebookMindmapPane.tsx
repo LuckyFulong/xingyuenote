@@ -1087,11 +1087,15 @@ export function NotebookMindmapPane() {
         <div
           className={`mm-transform-layer ${animatingTransform ? 'is-animating' : ''}`}
           style={{
-            transform: `translate(${transform.tx}px, ${transform.ty}px) scale(${transform.scale})`,
+            transform: `translate(${Math.round(transform.tx)}px, ${Math.round(transform.ty)}px)`,
           }}
         >
           {rootNode ? (
-            <div ref={stageRef} className="mindmap-stage">
+            <div
+              ref={stageRef}
+              className="mindmap-stage"
+              style={{ zoom: transform.scale }}
+            >
               <svg className="mindmap-edges" aria-hidden="true">
                 {edges.map((edge) => (
                   <path

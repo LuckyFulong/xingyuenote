@@ -1,5 +1,6 @@
 import type { Block, Notebook, Page, Section } from './types';
-import { escapeHtml, safeLinkHref, sanitizeHtml } from './editor';
+import { escapeHtml, extractCodeBlockText, safeLinkHref, sanitizeHtml } from './editor';
+import { getCodeLanguageMeta, normalizeCodeLang, renderHighlightedCodeHtml } from './features/blocks/codeHighlight';
 import { getAsset } from './db';
 import { resolveAssetBlob } from './assets';
 import { extractInlineAssetIds } from './blocks';
@@ -63,6 +64,10 @@ const DROP_SELECTORS = [
   '.block-outline-num',
   '.page-title-details',
   '.code-block-chrome',
+  '.code-block-chrome-anchor',
+  '.code-block-overlay-layer',
+  '.code-block-idle-lang',
+  '.code-block-gutter',
   '.callout-chrome',
   '.divider-chrome',
   '.outline-fold-layer',
@@ -84,8 +89,46 @@ export async function buildPageExportHtml(page: Page, blocks: readonly Block[] =
 
   const clone = surface.cloneNode(true) as HTMLElement;
   makeEquationsStatic(clone);
-
   clone.querySelectorAll(DROP_SELECTORS).forEach((el) => el.remove());
+
+  /* Apply static syntax highlighting & headerless styling to exported code blocks. */
+  clone.querySelectorAll<HTMLPreElement>('pre.code-block').forEach((pre) => {
+    const rawLang = pre.getAttribute('data-lang') ?? 'plaintext';
+    const lang = normalizeCodeLang(rawLang);
+    const meta = getCodeLanguageMeta(lang);
+    const showLines = pre.getAttribute('data-line-numbers') === 'true';
+    const codeText = extractCodeBlockText(pre);
+    pre.innerHTML = '';
+
+    if (lang !== 'plaintext' && meta.short) {
+      const badge = document.createElement('span');
+      badge.className = 'export-code-lang';
+      badge.textContent = meta.short;
+      pre.appendChild(badge);
+    }
+
+    if (showLines) {
+      const grid = document.createElement('div');
+      grid.className = 'export-code-grid';
+      const lines = codeText.split('\n');
+      const highlightedLines = renderHighlightedCodeHtml(codeText, lang).split('\n');
+      lines.forEach((_, idx) => {
+        const ln = document.createElement('span');
+        ln.className = 'export-code-ln';
+        ln.textContent = String(idx + 1);
+        const lc = document.createElement('span');
+        lc.className = 'export-code-lc';
+        lc.innerHTML = highlightedLines[idx]?.length ? highlightedLines[idx] : '&nbsp;';
+        grid.appendChild(ln);
+        grid.appendChild(lc);
+      });
+      pre.appendChild(grid);
+    } else {
+      const code = document.createElement('code');
+      code.innerHTML = renderHighlightedCodeHtml(codeText, lang);
+      pre.appendChild(code);
+    }
+  });
   clone.querySelectorAll('[data-outline-label]').forEach((el) => el.removeAttribute('data-outline-label'));
   clone.querySelectorAll('[contenteditable]').forEach((el) => el.removeAttribute('contenteditable'));
   clone.querySelectorAll<HTMLInputElement>('input.image-caption').forEach((input) => {
@@ -676,12 +719,33 @@ export async function buildNotebookHtml(
   .semantic-tag[data-semantic-tag="issue"] { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
   .semantic-tag[data-semantic-tag="definition"] { background: #dbeafe; color: #1d4ed8; border: 1px solid #93c5fd; }
   code, pre { background: #f6f8fa; border-radius: 4px; padding: 1px 4px;
-          font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
-  pre { padding: 10px 12px; overflow: auto; }
-  pre code { background: transparent; padding: 0; border-radius: 0; }
-  pre.code-block[data-lang]:not([data-lang="plaintext"])::before {
-          content: attr(data-lang); display: block; font-size: 11px; color: #6e7781;
-          margin-bottom: 4px; text-transform: uppercase; }
+          font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 13px; }
+  pre.code-block {
+          position: relative; margin: 12px 0 10px; padding: 13px 16px; border-radius: 10px;
+          background: #f6f8fa; border: 1px solid #e3e7ed; color: #24292f;
+          line-height: 1.65; overflow: visible; tab-size: 2; }
+  pre.code-block[data-line-numbers="true"] { padding-left: 0; }
+  pre.code-block .export-code-lang {
+          position: absolute; top: -8px; right: 14px; padding: 0 6px; border-radius: 4px;
+          background: linear-gradient(to bottom, #ffffff 52%, #f6f8fa 52%);
+          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+          font-size: 11px; font-weight: 500; color: #7c8594; letter-spacing: 0.01em; line-height: 14px; }
+  pre.code-block code { background: transparent; padding: 0; border-radius: 0; display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .export-code-grid { display: grid; grid-template-columns: 42px minmax(0, 1fr); }
+  .export-code-ln { text-align: right; padding-right: 11px; color: #9aa3b2; border-right: 1px solid rgba(31,35,40,0.08);
+          font-size: 12px; user-select: none; font-variant-numeric: tabular-nums; }
+  .export-code-lc { padding-left: 14px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.65em; }
+  .tk-comment { color: #6e7781; font-style: italic; }
+  .tk-keyword { color: #cf222e; font-weight: 500; }
+  .tk-string { color: #0a6847; }
+  .tk-number { color: #0550ae; }
+  .tk-function { color: #6e40c9; }
+  .tk-type { color: #953800; }
+  .tk-tag { color: #116329; }
+  .tk-attr { color: #0550ae; }
+  .tk-operator { color: #57606a; }
+  .tk-variable { color: #b45309; }
+  .tk-meta { color: #7c3aed; }
   .callout-box { margin: 8px 0; padding: 10px 14px; border: 1px solid #e0e0e0; border-left: 4px solid #0078d4; border-radius: 6px; background: #f8fbff; }
   .callout-box[data-callout="tip"] { border-left-color: #107c10; background: #f4faf4; }
   .callout-box[data-callout="warn"] { border-left-color: #d97706; background: #fffaf0; }

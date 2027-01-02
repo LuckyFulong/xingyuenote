@@ -57,6 +57,7 @@ const unitTests = [
   'src/tableSort.test.ts',
   'src/tableStyles.test.ts',
   'src/features/ai/ai.test.ts',
+  'src/features/blocks/codeHighlight.test.ts',
   'src/features/clipper/clipper.test.ts',
   'src/features/clipper/shareIngest.test.ts',
   'src/features/graph/graphModel.test.ts',

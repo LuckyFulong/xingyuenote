@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../../store';
-import { BLOCK_INDENT_STEP, CALLOUT_VARIANTS, changeIndentSelection, CODE_LANGUAGES, clipboardHasRichContent, convertLineToInlineTableAtCaret, exec, FONT_OPTIONS, FONT_SIZES, handleSmartPaste, hasUnreadableLocalImages, insertPastedClipboard, insertPlainTextAtCaret, insertPlainTextInCodeBlock, isVisuallyEmpty, outdentSelectionLineStart, parsePreferredTableWidth, plainTextTableToHtml, sanitizePastedHtml, serializeRichTextElement, SWATCHES, textToHtml } from '../../editor';
+import { BLOCK_INDENT_STEP, CALLOUT_VARIANTS, changeIndentSelection, CODE_LANGUAGES, clipboardHasRichContent, convertLineToInlineTableAtCaret, exec, extractCodeBlockText, FONT_OPTIONS, FONT_SIZES, handleSmartPaste, hasUnreadableLocalImages, insertPastedClipboard, insertPlainTextAtCaret, insertPlainTextInCodeBlock, isVisuallyEmpty, outdentSelectionLineStart, parsePreferredTableWidth, plainTextTableToHtml, sanitizePastedHtml, serializeRichTextElement, SWATCHES, textToHtml } from '../../editor';
+import { clearCodeHighlightsInHost, measureCodeLineHeights, syncCodeHighlightsInHost } from './codeHighlight';
 import { looksLikeMarkdown, markdownToHtml } from '../../markdownImport';
 import { getUiPreferences } from '../settings/uiPreferences';
 import { setToastAction } from '../../shared/ui/toastAction';
@@ -263,7 +264,8 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     text: string;
     error: string;
   } | null>(null);
-  const [activeCode, setActiveCode] = useState<{ el: HTMLPreElement; top: number; left: number; width: number; lang: string } | null>(null);
+  const [activeCode, setActiveCode] = useState<{ el: HTMLPreElement; top: number; left: number; width: number; lang: string; lineNumbers: boolean } | null>(null);
+  const [codeOverlays, setCodeOverlays] = useState<Array<{ el: HTMLPreElement; lang: string; lineNumbers: boolean; top: number; left: number; width: number; height: number; lineHeights: number[] }>>([]);
   const [copiedCode, setCopiedCode] = useState(false);
   const [activeCallout, setActiveCallout] = useState<{ el: HTMLDivElement; top: number; left: number; width: number; kind: 'info' | 'tip' | 'warn' | 'important' } | null>(null);
   const [calloutMenuOpen, setCalloutMenuOpen] = useState(false);
@@ -735,6 +737,10 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     if (structural) useStore.getState().pushSnapshot('structure');
     lastWritten.current = html;
     updateBlock(block.id, { html }, structural ? { history: false } : undefined);
+    if (host.querySelector('pre.code-block')) {
+      syncCodeHighlightsInHost(host);
+      syncCodeVisuals();
+    }
   };
 
   const focusMobileInlineCell = (cell: HTMLTableCellElement) => {
@@ -2108,6 +2114,57 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     useStore.getState().copyTable(html, tableToTsv(table));
   };
 
+  const syncCodeVisuals = () => {
+    const wrap = wrapRef.current;
+    const host = ref.current;
+    if (!wrap || !host) return;
+    syncCodeHighlightsInHost(host);
+    const pres = Array.from(host.querySelectorAll<HTMLPreElement>('pre.code-block'));
+    if (!pres.length) {
+      setCodeOverlays((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    const scale = mobile ? 1 : useStore.getState().zoom || 1;
+    const wrapRect = wrap.getBoundingClientRect();
+    const next = pres.map((pre) => {
+      const r = pre.getBoundingClientRect();
+      const lang = pre.getAttribute('data-lang') || 'plaintext';
+      const lineNumbers = pre.getAttribute('data-line-numbers') === 'true';
+      const lineHeights = lineNumbers ? measureCodeLineHeights(pre, extractCodeBlockText(pre)) : [];
+      return {
+        el: pre,
+        lang,
+        lineNumbers,
+        top: (r.top - wrapRect.top) / scale,
+        left: (r.left - wrapRect.left) / scale,
+        width: r.width / scale,
+        height: r.height / scale,
+        lineHeights,
+      };
+    });
+    setCodeOverlays((prev) => {
+      if (prev.length !== next.length) return next;
+      for (let i = 0; i < prev.length; i++) {
+        const a = prev[i];
+        const b = next[i];
+        if (
+          a.el !== b.el
+          || a.lang !== b.lang
+          || a.lineNumbers !== b.lineNumbers
+          || Math.abs(a.top - b.top) >= 0.5
+          || Math.abs(a.left - b.left) >= 0.5
+          || Math.abs(a.width - b.width) >= 0.5
+          || Math.abs(a.height - b.height) >= 0.5
+          || a.lineHeights.length !== b.lineHeights.length
+          || a.lineHeights.some((h, j) => Math.abs(h - b.lineHeights[j]) >= 0.5)
+        ) {
+          return next;
+        }
+      }
+      return prev;
+    });
+  };
+
   const syncStructuralChromes = (targetEl?: Element | null) => {
     const wrap = wrapRef.current;
     const host = ref.current;
@@ -2159,6 +2216,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
         left: (r.left - wrapRect.left) / scale,
         width: r.width / scale,
         lang: pre.getAttribute('data-lang') || 'plaintext',
+        lineNumbers: pre.getAttribute('data-line-numbers') === 'true',
       };
       setActiveCode((prev) => (
         prev
@@ -2167,6 +2225,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
         && Math.abs(prev.left - next.left) < 0.5
         && Math.abs(prev.width - next.width) < 0.5
         && prev.lang === next.lang
+        && prev.lineNumbers === next.lineNumbers
           ? prev
           : next
       ));
@@ -2370,16 +2429,27 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
   useLayoutEffect(() => {
     syncOutlineFolding();
     syncStructuralChromes();
+    syncCodeVisuals();
     const host = ref.current;
     if (!host || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       syncOutlineFolding();
       syncStructuralChromes();
+      syncCodeVisuals();
     });
     observer.observe(host);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [block.html, block.width]);
+
+  useEffect(() => {
+    return () => {
+      const host = ref.current;
+      if (host) clearCodeHighlightsInHost(host);
+    };
+  }, []);
 
   useEffect(() => {
     const onSelectionChange = () => {
@@ -2387,7 +2457,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
       const sel = window.getSelection();
       const active = document.activeElement;
       if (!host) return;
-      if (active?.closest('.code-block-chrome, .callout-chrome, .divider-chrome')) return;
+      if (active?.closest('.code-block-chrome, .callout-chrome, .divider-chrome, .app-select-popover')) return;
       if (sel?.rangeCount && host.contains(sel.anchorNode)) {
         syncStructuralChromes();
       } else if (active !== host && !host.contains(active)) {
@@ -2472,9 +2542,9 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
       ref={wrapRef}
       onMouseLeave={(event) => {
         const next = event.relatedTarget as Element | null;
-        if (next?.closest('.code-block-chrome, .callout-chrome, .divider-chrome')) return;
+        if (next?.closest('.code-block-chrome, .callout-chrome, .divider-chrome, .app-select-popover')) return;
         const active = document.activeElement;
-        if (active?.closest('.code-block-chrome, .callout-chrome, .divider-chrome')) return;
+        if (active?.closest('.code-block-chrome, .callout-chrome, .divider-chrome, .app-select-popover')) return;
         const host = ref.current;
         const sel = window.getSelection();
         if (host && sel?.rangeCount && host.contains(sel.anchorNode)) {
@@ -3102,6 +3172,8 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
       executeSlashCommand={executeSlashCommand}
       activeCode={activeCode}
       setActiveCode={setActiveCode}
+      codeOverlays={codeOverlays}
+      syncCodeVisuals={syncCodeVisuals}
       copiedCode={copiedCode}
       setCopiedCode={setCopiedCode}
       exitContainerToParagraph={exitContainerToParagraph}

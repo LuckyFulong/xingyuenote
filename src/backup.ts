@@ -62,6 +62,7 @@ function validateHtml(
       if (name.startsWith('on') || name.includes(':') || ['srcdoc', 'srcset', 'formaction', 'action', 'poster', 'background'].includes(name) || name === 'xmlns' && el.namespaceURI !== 'http://www.w3.org/1999/xhtml' && el.tagName !== 'math') fail('HTML 包含不安全属性');
       if (name === 'data-semantic-tag' && (!el.matches('span.semantic-tag') || !isSemanticTag(value))) fail('语义标签无效');
       if (name === 'data-lang' && (el.tagName !== 'PRE' || !/^[a-z0-9_+#-]{1,24}$/i.test(value))) fail('代码块语言无效');
+      if (name === 'data-line-numbers' && (el.tagName !== 'PRE' || !/^(true|false)$/.test(value))) fail('代码块行号属性无效');
       if (name === 'data-callout' && (!el.matches('div.callout-box') || !/^(info|tip|warn|important)$/.test(value))) fail('提示框类型无效');
       if (name === 'data-toggle' && (!el.matches('div.toggle-box') || value !== 'true')) fail('折叠容器属性无效');
       if (name === 'data-collapsed' && (!el.matches('div.toggle-box') || !/^(true|false)$/.test(value))) fail('折叠状态属性无效');
