@@ -514,12 +514,22 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     copy.removeAttribute('data-inline-table-id');
     copy.removeAttribute('data-width');
     copy.removeAttribute('data-resize-title');
+    copy.removeAttribute('data-coords-visible');
     const oldGroup = table.querySelector(':scope > colgroup');
     if (oldGroup) {
       const group = oldGroup.cloneNode(false) as HTMLElement;
       Array.from(oldGroup.children).slice(rect.left, rect.right + 1).forEach((col) => group.appendChild(col.cloneNode(true)));
       copy.appendChild(group);
     }
+    const stripTempAttrs = (el: HTMLElement) => {
+      el.removeAttribute('data-table-picked');
+      el.removeAttribute('data-col-label');
+      el.removeAttribute('data-row-label');
+      el.removeAttribute('data-formula-editing');
+      el.removeAttribute('data-formula-ref-pick');
+      el.style.removeProperty('--row-label-offset');
+      if (!el.getAttribute('style')?.trim()) el.removeAttribute('style');
+    };
     const body = copy.createTBody();
     for (let r = rect.top; r <= rect.bottom; r += 1) {
       const sourceRow = sourceRows[r];
@@ -528,8 +538,8 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
       Array.from(sourceRow.cells).filter((candidate) => candidate.closest('table') === table).forEach((cell) => {
         if (!picked.includes(cell)) return;
         const clone = cell.cloneNode(true) as HTMLTableCellElement;
-        clone.removeAttribute('data-table-picked');
-        clone.querySelectorAll('[data-table-picked]').forEach((element) => element.removeAttribute('data-table-picked'));
+        stripTempAttrs(clone);
+        clone.querySelectorAll<HTMLElement>('[data-table-picked], [data-col-label], [data-row-label], [data-formula-editing], [data-formula-ref-pick]').forEach(stripTempAttrs);
         rowCopy.appendChild(clone);
       });
       body.appendChild(rowCopy);
@@ -569,20 +579,40 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     const startCol = rect ? rect.left : 0;
     const targetPos = cellPosition(grid, targetCell) ?? { row: startRow, col: startCol };
     const commitPaste = (message: string) => {
-      lastWritten.current = serialize(host);
-      updateBlock(block.id, { html: lastWritten.current });
+      recalculateInlineTable(table, null);
+      commitContent(host, true);
       useStore.getState().notify(message);
+    };
+
+    const clearCellFormulaAttrs = (el: HTMLTableCellElement) => {
+      el.removeAttribute('data-formula');
+      el.removeAttribute('data-formula-value');
+      el.removeAttribute('data-formula-active');
+      el.removeAttribute('data-formula-editing');
     };
 
     if (matrix && isMultiCellMatrix(matrix)) {
       const start = rect ? { row: rect.top, col: rect.left } : targetPos;
+      const needRows = start.row + matrix.rows.length;
+      const maxCols = Math.max(0, ...matrix.rows.map((r) => r.length));
+      const needCols = start.col + maxCols;
+      while (tableRows(table).length < needRows) {
+        insertTableRow(table, tableRows(table).length);
+      }
+      let curColCount = tableColumnCount(tableGrid(table));
+      while (curColCount < needCols) {
+        insertTableColumn(table, curColCount);
+        curColCount += 1;
+      }
+      const nextGrid = tableGrid(table);
       const written = new Set<HTMLTableCellElement>();
       let count = 0;
       matrix.rows.forEach((row, r) => {
         row.forEach((value, c) => {
-          const cell = grid[start.row + r]?.[start.col + c];
+          const cell = nextGrid[start.row + r]?.[start.col + c];
           if (!cell || cell.closest('table') !== table || written.has(cell)) return;
           written.add(cell);
+          clearCellFormulaAttrs(cell);
           cell.innerHTML = matrixCellHtml(value);
           count += 1;
         });
@@ -595,7 +625,10 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
       const value = matrix?.rows[0]?.[0] ?? text;
       const selectedCells = cellsInRect(grid, rect);
       const cellHtml = matrixCellHtml(value);
-      selectedCells.forEach((cell) => { cell.innerHTML = cellHtml; });
+      selectedCells.forEach((cell) => {
+        clearCellFormulaAttrs(cell);
+        cell.innerHTML = cellHtml;
+      });
       if (selectedCells.length > 0) {
         commitPaste(`已粘贴到 ${selectedCells.length} 个单元格`);
         return;
@@ -851,13 +884,13 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
       return;
     }
     const grid = tableGrid(tableSel.table);
-    const anchorCell = grid[tableSel.anchor.row]?.[tableSel.anchor.col];
     const rect = selectionRect(grid, tableSel.anchor, tableSel.focus);
-    const count = rect ? cellsInRect(grid, rect).length : 0;
+    const picked = rect ? cellsInRect(grid, rect) : [];
+    const count = picked.length;
     window.dispatchEvent(new CustomEvent('mynote:table-selection-state', {
       detail: {
         canMerge: count > 1,
-        canSplit: Boolean(anchorCell && (anchorCell.rowSpan > 1 || anchorCell.colSpan > 1)),
+        canSplit: picked.some((cell) => cell.rowSpan > 1 || cell.colSpan > 1),
         selectedCount: count,
         inlineTableId: tableSel.table.dataset.inlineTableId ?? null,
       },
@@ -912,6 +945,8 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     serialize,
     focusMobileInlineCell,
     commitContent,
+    clearFormulaEditVisuals,
+    confirmFormulaEdit,
   });
 
   const handleClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -1611,6 +1646,30 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
     const image = imageBlobFromClipboard(event.clipboardData);
     const rich = clipboardHasRichContent(event.clipboardData);
     const sanitizedRichEmpty = Boolean(image) && !plainText.trim() && isVisuallyEmpty(sanitizePastedHtml(stripClipboardHtmlHeader(rawHtml)));
+    // Fill every selected inline table cell when pasting single-value plain text over a multi-cell selection.
+    if (!mobile && ref.current && tableSelRef.current?.table.isConnected && ref.current.contains(tableSelRef.current.table)
+      && (!image || sanitizedRichEmpty) && plainText) {
+      const selTable = tableSelRef.current.table;
+      const selGrid = tableGrid(selTable);
+      const selRect = selectionRect(selGrid, tableSelRef.current.anchor, tableSelRef.current.focus);
+      const picked = cellsInRect(selGrid, selRect);
+      const matrix = parseClipboardMatrix(rawHtml, plainText);
+      if (picked.length > 1 && !isMultiCellMatrix(matrix)) {
+        event.preventDefault();
+        const cellHtml = matrixCellHtml(matrix?.rows[0]?.[0] ?? plainText);
+        picked.forEach((cell) => {
+          cell.removeAttribute('data-formula');
+          cell.removeAttribute('data-formula-value');
+          cell.removeAttribute('data-formula-active');
+          cell.removeAttribute('data-formula-editing');
+          cell.innerHTML = cellHtml;
+        });
+        recalculateInlineTable(selTable, null);
+        commitContent(ref.current, true);
+        useStore.getState().notify(`已粘贴到 ${picked.length} 个单元格`);
+        return;
+      }
+    }
     if (!image || (rich && !sanitizedRichEmpty)) {
       const hadLocalImg = hasUnreadableLocalImages(rawHtml);
       const finishPaste = (message?: string) => {
@@ -2817,6 +2876,7 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
             if (moved || event.shiftKey) {
               const anchorCell = grid[origin.row]?.[origin.col];
               if (anchorCell) {
+                ref.current?.focus({ preventScroll: true });
                 const range = document.createRange();
                 range.selectNodeContents(anchorCell);
                 range.collapse(true);
@@ -2988,8 +3048,16 @@ export function TextBlock({ block, outlineLabels, mobile = false, readOnly = fal
                 formulaEditRef.current.justPickedRef = false;
                 updateFormulaBarFor(activeCell, activeTable, false);
               }
-            } else if (formulaEditRef.current?.cell === activeCell) {
-              clearFormulaEditVisuals();
+            } else {
+              if (formulaEditRef.current?.cell === activeCell) {
+                clearFormulaEditVisuals();
+              }
+              if (activeCell.hasAttribute('data-formula')
+                && rawText.trim() !== (activeCell.getAttribute('data-formula-value')?.trim() ?? '')) {
+                activeCell.removeAttribute('data-formula');
+                activeCell.removeAttribute('data-formula-value');
+                activeCell.removeAttribute('data-formula-active');
+              }
             }
           }
           recalculateInlineTable(activeTable, activeCell);

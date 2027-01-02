@@ -432,8 +432,8 @@ export function TableBlockToolbar({
               <div className="table-more-static-row">
                 <span>按当前列排序</span>
                 <span className="table-more-mini-pair">
-                  <button type="button" className="table-more-pill-btn" title="按当前列升序排列" onMouseDown={(e) => e.preventDefault()} onClick={() => { sortByColumn(cellFocus.c, 'asc'); setMoreOpen(false); }}>↑ 升</button>
-                  <button type="button" className="table-more-pill-btn" title="按当前列降序排列" onMouseDown={(e) => e.preventDefault()} onClick={() => { sortByColumn(cellFocus.c, 'desc'); setMoreOpen(false); }}>↓ 降</button>
+                  <button type="button" className="table-more-pill-btn" title="按当前列升序排列" onMouseDown={(e) => e.preventDefault()} onClick={() => { sortByColumn(anchor.c, 'asc'); setMoreOpen(false); }}>↑ 升</button>
+                  <button type="button" className="table-more-pill-btn" title="按当前列降序排列" onMouseDown={(e) => e.preventDefault()} onClick={() => { sortByColumn(anchor.c, 'desc'); setMoreOpen(false); }}>↓ 降</button>
                 </span>
               </div>
 

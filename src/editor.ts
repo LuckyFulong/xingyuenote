@@ -3,6 +3,7 @@ import { equationAlignment, makeEquationsStatic, renderStaticEquationElement, se
 import { normalizeInlineAttachmentElement } from './inlineAttachmentDom.ts';
 import { normalizeSemanticTag } from './semanticTags.ts';
 import { cellPosition, insertTableColumn, insertTableRow, tableGrid, tableRows } from './tableSelection.ts';
+import { recalculateInlineTable } from './tableFormula.ts';
 import { isValidTableStylePreset } from './tableStyles.ts';
 import { normalizeTodoMarkers, TODO_MARKER_SELECTOR } from './todoMarker.ts';
 import { appendPasteSource, stripClipboardHtmlHeader } from './pasteSource.ts';
@@ -1723,12 +1724,20 @@ export function insertTableHtmlAtCaret(html: string): boolean {
         curColCount += 1;
       }
       const grid = tableGrid(activeTable);
+      const written = new Set<HTMLTableCellElement>();
       pastedRows.forEach((cells, rOff) => {
         cells.forEach((srcCell, cOff) => {
           const dst = grid[startPos.row + rOff]?.[startPos.col + cOff];
-          if (dst) dst.innerHTML = srcCell.innerHTML || '<br>';
+          if (!dst || dst.closest('table') !== activeTable || written.has(dst)) return;
+          written.add(dst);
+          dst.removeAttribute('data-formula');
+          dst.removeAttribute('data-formula-value');
+          dst.removeAttribute('data-formula-active');
+          dst.removeAttribute('data-formula-editing');
+          dst.innerHTML = srcCell.innerHTML || '<br>';
         });
       });
+      recalculateInlineTable(activeTable, null);
       host.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     }

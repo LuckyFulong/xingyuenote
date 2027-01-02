@@ -19,6 +19,7 @@ import { caretAtCellBoundary, type TableArrowDirection } from '../../tableNaviga
 import { sortTableDataByColumn, type SortDirection } from '../../tableSort';
 import { applyTableStylePreset, isValidTableStylePreset, readTableDataStyle, type TableStylePresetId } from '../../tableStyles';
 import {
+  expandTableRegionForSpans,
   followCellLink,
   keepMobileCellVisible,
   mobileCellContaining,
@@ -141,7 +142,8 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
   const [cellFocus, setCellFocus] = useState({ r: 0, c: 0 });
   /** False while the caret lives outside this table — hides the highlight. */
   const [isActive, setIsActive] = useState(false);
-  const region = normaliseRegion(anchor, cellFocus);
+  const rawRegion = normaliseRegion(anchor, cellFocus);
+  const region = table ? expandTableRegionForSpans(table, rawRegion) : rawRegion;
   const [draftWidths, setDraftWidths] = useState<number[] | null>(null);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [alignPickerOpen, setAlignPickerOpen] = useState(false);
@@ -276,17 +278,29 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
     return hidden;
   }, [table?.spans]);
 
+  let pickedVisibleCount = 0;
+  let canSplitInRegion = false;
+  for (let r = region.r1; r <= region.r2; r += 1) {
+    for (let c = region.c1; c <= region.c2; c += 1) {
+      const key = `${r}:${c}`;
+      if (!covered.has(key)) {
+        pickedVisibleCount += 1;
+        const span = table?.spans?.[key];
+        if (span && (span.rowSpan > 1 || span.colSpan > 1)) canSplitInRegion = true;
+      }
+    }
+  }
+
   const anchorKey = `${anchor.r}:${anchor.c}`;
   useEffect(() => {
     if (!isActive || !table) return;
-    const span = table.spans?.[anchorKey];
     window.dispatchEvent(new CustomEvent('mynote:table-selection-state', {
       detail: {
-        canMerge: (region.r2 - region.r1 + 1) * (region.c2 - region.c1 + 1) > 1,
-        canSplit: Boolean(span && (span.rowSpan > 1 || span.colSpan > 1)),
+        canMerge: pickedVisibleCount > 1,
+        canSplit: canSplitInRegion,
       },
     }));
-  }, [isActive, table, anchorKey, region.r1, region.c1, region.r2, region.c2]);
+  }, [isActive, table, pickedVisibleCount, canSplitInRegion]);
 
   const fill = table?.cellBg?.[anchorKey] ?? 'transparent';
   let fillColor: string | undefined = fill;
@@ -417,28 +431,24 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
 
   const removeSelectedRows = () => {
     if (region.r1 === 0 && region.r2 === rowCount - 1) return;
-    if (mobile) {
-      commit(removeMobileTableAxis(table, 0, region.r1, region.r2 - region.r1 + 1));
-      return;
+    const next = removeMobileTableAxis(table, 0, region.r1, region.r2 - region.r1 + 1);
+    commit(next);
+    if (!mobile) {
+      const clampedR = Math.min(region.r1, next.rows.length - 1);
+      setAnchor({ r: clampedR, c: Math.min(region.c1, (next.rows[0]?.length ?? 1) - 1) });
+      setCellFocus({ r: clampedR, c: Math.min(region.c1, (next.rows[0]?.length ?? 1) - 1) });
     }
-    const nextRows = rows.filter((_, index) => index < region.r1 || index > region.r2);
-    const nextHeights = (table.rowHeights ?? []).filter((_, index) => index < region.r1 || index > region.r2);
-    commit({ ...table, rows: nextRows, rowHeights: nextHeights, spans: {} });
-    setAnchor({ r: Math.min(region.r1, nextRows.length - 1), c: region.c1 });
-    setCellFocus({ r: Math.min(region.r1, nextRows.length - 1), c: region.c1 });
   };
 
   const removeSelectedColumns = () => {
     if (region.c1 === 0 && region.c2 === colCount - 1) return;
-    if (mobile) {
-      commit(removeMobileTableAxis(table, 1, region.c1, region.c2 - region.c1 + 1));
-      return;
+    const next = removeMobileTableAxis(table, 1, region.c1, region.c2 - region.c1 + 1);
+    commit(next, next.colWidths.reduce((a, b) => a + b, 0));
+    if (!mobile) {
+      const clampedC = Math.min(region.c1, next.colWidths.length - 1);
+      setAnchor({ r: Math.min(region.r1, next.rows.length - 1), c: clampedC });
+      setCellFocus({ r: Math.min(region.r1, next.rows.length - 1), c: clampedC });
     }
-    const nextRows = rows.map((row) => row.filter((_, index) => index < region.c1 || index > region.c2));
-    const nextWidths = widths.filter((_, index) => index < region.c1 || index > region.c2);
-    commit({ ...table, rows: nextRows, colWidths: nextWidths, spans: {} }, nextWidths.reduce((a, b) => a + b, 0));
-    setAnchor({ r: region.r1, c: Math.min(region.c1, nextWidths.length - 1) });
-    setCellFocus({ r: region.r1, c: Math.min(region.c1, nextWidths.length - 1) });
   };
 
   const setCell = (r: number, c: number, html: string) => {
@@ -898,6 +908,34 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
       }
     }
     const key = event.key.toLowerCase();
+    // Multi-cell Delete / Backspace clears every selected visible cell in one undoable step.
+    if (!event.ctrlKey && !event.metaKey && !event.altKey
+      && (event.key === 'Delete' || event.key === 'Backspace')
+      && pickedVisibleCount > 1) {
+      const sel = window.getSelection();
+      const hasIntraCellTextSelection = Boolean(
+        sel && !sel.isCollapsed
+        && event.currentTarget.contains(sel.anchorNode)
+        && event.currentTarget.contains(sel.focusNode),
+      );
+      if (!hasIntraCellTextSelection) {
+        event.preventDefault();
+        event.stopPropagation();
+        const nextRows = rows.map((row) => [...row]);
+        for (let rr = region.r1; rr <= region.r2; rr += 1) {
+          for (let cc = region.c1; cc <= region.c2; cc += 1) {
+            if (!covered.has(`${rr}:${cc}`) && nextRows[rr]) nextRows[rr][cc] = '';
+          }
+        }
+        mobileActionCommit.current = true;
+        try {
+          commit({ ...table, rows: nextRows });
+        } finally {
+          mobileActionCommit.current = false;
+        }
+        return;
+      }
+    }
     if ((event.ctrlKey || event.metaKey) && (key === 'c' || key === 'x')) {
       event.preventDefault();
       event.stopPropagation();
@@ -1016,27 +1054,26 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
     if (event.shiftKey) {
       event.preventDefault();
       window.getSelection()?.removeAllRanges();
+      requestAnimationFrame(() => focusCellAt(r, c));
       return;
     }
 
     event.preventDefault();
     window.getSelection()?.removeAllRanges();
 
-    let moved = false;
     const onMove = (moveEvent: PointerEvent) => {
       const under = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
       const cell = (under as HTMLElement | null)?.closest('[data-coord]') as HTMLElement | null;
       if (!cell) return;
       const [rr, cc] = (cell.dataset.coord ?? '').split(':').map(Number);
       if (!Number.isFinite(rr) || !Number.isFinite(cc)) return;
-      if (rr !== r || cc !== c) moved = true;
       setCellFocus({ r: rr, c: cc });
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      // A plain click still needs a caret so typing works.
-      if (!moved) focusCellAt(r, c);
+      // Keep focus inside the table even after a multi-cell drag so Delete clears cells rather than deleting the block.
+      focusCellAt(r, c);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1077,10 +1114,10 @@ export function TableBlock({ block, mobile = false, readOnly = false, onDeleteTa
       case 'tableAlignCenter': alignTableBlock('center'); break;
       case 'tableAlignRight': alignTableBlock('right'); break;
       case 'sortAsc':
-        sortByColumn(cellFocus.c, 'asc');
+        sortByColumn(anchor.c, 'asc');
         break;
       case 'sortDesc':
-        sortByColumn(cellFocus.c, 'desc');
+        sortByColumn(anchor.c, 'desc');
         break;
       case 'merge':
         mergeRegion();

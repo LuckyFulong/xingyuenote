@@ -273,10 +273,9 @@ export function TextBlockInlineTableToolbar({
   const currentColFormulas = getColumnFormulas(tableSel.table);
   const activeColFormula = currentColFormulas[anchorCol] ?? '';
   const activeCellFormula = anchorCellEl?.getAttribute('data-formula') ?? '';
+  const hasAnySelectedCellFormula = selectedCells.some((c) => Boolean(c.getAttribute('data-formula')?.trim()));
   const canMerge = selectedCells.length >= 2;
-  const canSplit = Boolean(
-    anchorCellEl && (anchorCellEl.rowSpan > 1 || anchorCellEl.colSpan > 1),
-  );
+  const canSplit = selectedCells.some((c) => c.rowSpan > 1 || c.colSpan > 1);
   const totalRows = selectedGrid ? selectedGrid.length : tableRows(tableSel.table).length;
   const totalCols = selectedColumnCount;
   const selectionRowCount = selectedRect.bottom - selectedRect.top + 1;
@@ -661,7 +660,7 @@ export function TextBlockInlineTableToolbar({
             <button
               ref={formulaAnchor}
               type="button"
-              className={`table-fx-btn ${activeColFormula || activeCellFormula ? 'is-active' : ''}`}
+              className={`table-fx-btn ${activeColFormula || hasAnySelectedCellFormula ? 'is-active' : ''}`}
               title={`表格公式（当前 ${anchorCellRef}${activeColFormula ? ` · ${anchorColLetter}列: ${activeColFormula}` : ''}）`}
               aria-label="表格公式"
               aria-expanded={formulaMenuOpen}
@@ -695,6 +694,7 @@ export function TextBlockInlineTableToolbar({
                       <button
                         type="button"
                         className="table-formula-apply"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
                           sendTableAction(`setColFormula:${anchorCol}:${colFormulaDraft.trim()}`);
                           setFormulaMenuOpen(false);
@@ -704,13 +704,14 @@ export function TextBlockInlineTableToolbar({
                       </button>
                     </div>
                     <div className="table-formula-presets">
-                      <button type="button" onClick={() => setColFormulaDraft('=A*B')}>=A*B</button>
-                      <button type="button" onClick={() => setColFormulaDraft('=0.5A')}>=0.5A</button>
-                      <button type="button" onClick={() => setColFormulaDraft('=A+B')}>=A+B</button>
+                      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setColFormulaDraft('=A*B')}>=A*B</button>
+                      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setColFormulaDraft('=0.5A')}>=0.5A</button>
+                      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setColFormulaDraft('=A+B')}>=A+B</button>
                       {activeColFormula && (
                         <button
                           type="button"
                           className="is-clear"
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
                             sendTableAction(`setColFormula:${anchorCol}:`);
                             setColFormulaDraft('');
@@ -741,6 +742,7 @@ export function TextBlockInlineTableToolbar({
                       <button
                         type="button"
                         className="table-formula-apply"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
                           sendTableAction(`setCellFormula:${cellFormulaDraft.trim()}`);
                           setFormulaMenuOpen(false);
@@ -750,20 +752,21 @@ export function TextBlockInlineTableToolbar({
                       </button>
                     </div>
                     <div className="table-formula-presets">
-                      <button type="button" onClick={() => setCellFormulaDraft('=SUM(ABOVE)')}>列求和</button>
-                      <button type="button" onClick={() => setCellFormulaDraft('=AVG(ABOVE)')}>列平均</button>
-                      <button type="button" onClick={() => setCellFormulaDraft('=SUM(LEFT)')}>行求和</button>
-                      {activeCellFormula && (
+                      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setCellFormulaDraft('=SUM(ABOVE)')}>列求和</button>
+                      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setCellFormulaDraft('=AVG(ABOVE)')}>列平均</button>
+                      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setCellFormulaDraft('=SUM(LEFT)')}>行求和</button>
+                      {hasAnySelectedCellFormula && (
                         <button
                           type="button"
                           className="is-clear"
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
                             sendTableAction('setCellFormula:');
                             setCellFormulaDraft('');
                             setFormulaMenuOpen(false);
                           }}
                         >
-                          清除
+                          {selectedCells.length > 1 ? '清除选中公式' : '清除公式'}
                         </button>
                       )}
                     </div>

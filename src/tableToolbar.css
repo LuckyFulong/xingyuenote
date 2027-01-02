@@ -1062,10 +1062,12 @@ table.inline-table[data-coords-visible='true'] th[data-row-label]::after {
   pointer-events: none;
   user-select: none;
 }
-table.inline-table td[data-formula-active='true'] {
+table.inline-table td[data-formula-active='true'],
+table.inline-table th[data-formula-active='true'] {
   background-image: linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 5px, transparent 5px);
 }
-table.inline-table td[data-formula-active='error'] {
+table.inline-table td[data-formula-active='error'],
+table.inline-table th[data-formula-active='error'] {
   color: var(--danger, #dc2626);
   background-color: color-mix(in srgb, var(--danger, #dc2626) 8%, transparent);
 }

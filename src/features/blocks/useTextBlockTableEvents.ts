@@ -20,10 +20,14 @@ import { applyTableStylePreset, isValidTableStylePreset, readInlineTableStyle, w
 import { applyCellTextAction } from '../../tableCellFormatting';
 import {
   colIndexToLetters,
+  colLettersToIndex,
+  getColumnFormulas,
   normalizeFormulaInput,
   recalculateInlineTable,
+  remapInlineTableFormulasForColMutation,
+  remapInlineTableFormulasForRowMutation,
+  remapInlineTableFormulasForRowOrder,
   setColumnFormula,
-  shiftColumnFormulas,
   syncInlineTableCoordinateLabels,
 } from '../../tableFormula';
 import type { Block } from '../../types';
@@ -54,6 +58,8 @@ export interface UseTextBlockTableEventsParams {
   serialize: (host: HTMLElement) => string;
   focusMobileInlineCell: (cell: HTMLTableCellElement) => void;
   commitContent: (host: HTMLElement, flush?: boolean) => void;
+  clearFormulaEditVisuals?: () => void;
+  confirmFormulaEdit?: (moveBelow?: boolean) => boolean;
 }
 
 export function useTextBlockTableEvents({
@@ -69,6 +75,8 @@ export function useTextBlockTableEvents({
   serialize,
   focusMobileInlineCell,
   commitContent,
+  clearFormulaEditVisuals,
+  confirmFormulaEdit,
 }: UseTextBlockTableEventsParams) {
   useEffect(() => {
     const onTableAction = (event: Event) => {
@@ -103,10 +111,32 @@ export function useTextBlockTableEvents({
             anchor: { row: 0, col: 0 },
             focus: { row: totalRows - 1, col: totalCols - 1 },
           });
+          const host = editorRef.current;
+          const firstCell = grid[0]?.[0];
+          if (host && firstCell) {
+            host.focus({ preventScroll: true });
+            const range = document.createRange();
+            range.selectNodeContents(firstCell);
+            range.collapse(true);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(range);
+          }
         }
         return;
       }
       const structureChanged = ['addRowAbove', 'addRow', 'appendRowEnd', 'delRow', 'addColLeft', 'addCol', 'appendColEnd', 'delCol'].includes(action);
+      if (['clearCells', 'cutCells', 'deleteTable'].includes(action)
+        || action.startsWith('setColFormula:')
+        || action.startsWith('setCellFormula:')) {
+        clearFormulaEditVisuals?.();
+      } else if (structureChanged || ['sortAsc', 'sortDesc', 'merge', 'mergeRight', 'mergeDown', 'split'].includes(action)) {
+        confirmFormulaEdit?.(false);
+      }
+      const needsUndoSnapshot = structureChanged
+        || ['cutCells', 'clearCells', 'insertSumBelow', 'insertAvgBelow', 'merge', 'mergeRight', 'mergeDown', 'split', 'sortAsc', 'sortDesc'].includes(action)
+        || action.startsWith('setColFormula:')
+        || action.startsWith('setCellFormula:');
       if (action === 'deleteTable') {
         useStore.getState().pushSnapshot('delete-table');
         const fallback = table.nextElementSibling ?? table.previousElementSibling;
@@ -147,8 +177,10 @@ export function useTextBlockTableEvents({
           selectTable(null);
           const host = editorRef.current;
           if (host) {
-            lastWritten.current = serialize(host);
-            updateBlock(blockId, { html: lastWritten.current });
+            if (isVisuallyEmpty(host.innerHTML)) {
+              host.innerHTML = '<p><br></p>';
+            }
+            commitContent(host, true);
           }
           return;
         }
@@ -157,6 +189,7 @@ export function useTextBlockTableEvents({
           target.removeAttribute('data-formula');
           target.removeAttribute('data-formula-value');
           target.removeAttribute('data-formula-active');
+          target.removeAttribute('data-formula-editing');
         });
       } else if (action === 'pasteCells') {
         if (!cell) return;
@@ -165,22 +198,26 @@ export function useTextBlockTableEvents({
       } else if (action === 'addRowAbove' || action === 'addRow' || action === 'appendRowEnd') {
         const insertRowAt = action === 'appendRowEnd' ? rows.length : action === 'addRowAbove' ? top : bottom + 1;
         insertTableRow(table, insertRowAt);
+        remapInlineTableFormulasForRowMutation(table, insertRowAt, 1);
       } else if (action === 'delRow') {
         const last = rect?.bottom ?? row;
         if (last - top + 1 >= rows.length) return;
-        for (let r = last; r >= top; r -= 1) deleteTableRow(table, r);
+        for (let r = last; r >= top; r -= 1) {
+          deleteTableRow(table, r);
+          remapInlineTableFormulasForRowMutation(table, r, -1);
+        }
       } else if (action === 'addColLeft' || action === 'addCol' || action === 'appendColEnd') {
         const colCount = tableColumnCount(grid);
         const insertAt = action === 'appendColEnd' ? colCount : action === 'addColLeft' ? left : right + 1;
         insertTableColumn(table, insertAt);
-        shiftColumnFormulas(table, insertAt, 1);
+        remapInlineTableFormulasForColMutation(table, insertAt, 1);
       } else if (action === 'delCol') {
         const last = rect?.right ?? col;
         const totalCols = tableColumnCount(grid);
         if (totalCols <= 1 || last - left + 1 >= totalCols) return;
         for (let c = last; c >= left; c -= 1) {
           deleteTableColumn(table, c);
-          shiftColumnFormulas(table, c, -1);
+          remapInlineTableFormulasForColMutation(table, c, -1);
         }
       } else if (action === 'insertSumBelow' || action === 'insertAvgBelow') {
         const fnName = action === 'insertSumBelow' ? 'SUM' : 'AVG';
@@ -257,7 +294,7 @@ export function useTextBlockTableEvents({
           const g = tableGrid(table);
           const singleRef = writtenRefs[0];
           const match = /^([A-Z]+)(\d+)$/.exec(singleRef);
-          const val = match ? (g[Number(match[2]) - 1]?.[left]?.getAttribute('data-formula-value') ?? '') : '';
+          const val = match ? (g[Number(match[2]) - 1]?.[colLettersToIndex(match[1])]?.getAttribute('data-formula-value') ?? '') : '';
           useStore.getState().notify(`已在 ${singleRef} 写入${label}公式${val ? `（${val}）` : ''}`);
         } else if (writtenRefs.length > 1) {
           useStore.getState().notify(`已在 ${writtenRefs[0]}–${writtenRefs[writtenRefs.length - 1]} 写入 ${writtenRefs.length} 项${label}公式`);
@@ -270,29 +307,73 @@ export function useTextBlockTableEvents({
           const expr = rest.slice(sep + 1).trim();
           if (Number.isInteger(colIdx) && colIdx >= 0) {
             setColumnFormula(table, colIdx, expr || null);
-            recalculateInlineTable(table);
+            if (!expr) {
+              const hasHeader = table.classList.contains('has-header') && rows.length > 1;
+              const startBodyRow = hasHeader ? 1 : 0;
+              const latestGrid = tableGrid(table);
+              const seen = new Set<HTMLTableCellElement>();
+              for (let r = startBodyRow; r < latestGrid.length; r += 1) {
+                const targetCell = latestGrid[r]?.[colIdx];
+                if (!targetCell || seen.has(targetCell)) continue;
+                seen.add(targetCell);
+                if (targetCell.hasAttribute('data-formula')) continue;
+                const rawText = (targetCell.textContent ?? '').replace(/\u200b/g, '').trim();
+                const isError = targetCell.getAttribute('data-formula-active') === 'error';
+                if (isError || rawText.startsWith('=') || rawText.startsWith('＝')) {
+                  targetCell.innerHTML = '<br>';
+                }
+                targetCell.removeAttribute('data-formula-value');
+                targetCell.removeAttribute('data-formula-active');
+                targetCell.removeAttribute('data-formula-editing');
+              }
+            }
+            recalculateInlineTable(table, null);
             syncInlineTableCoordinateLabels(table, editorRef.current);
             const colLabel = colIndexToLetters(colIdx);
             useStore.getState().notify(
-              expr ? `已为 ${colLabel} 列设置公式：${normalizeFormulaInput(expr)}` : `已清除 ${colLabel} 列公式`,
+              expr
+                ? `已为 ${colLabel} 列设置公式：${normalizeFormulaInput(expr)}`
+                : `已清除 ${colLabel} 列公式（已保留现有数值，不再自动重算）`,
             );
           }
         }
       } else if (action.startsWith('setCellFormula:')) {
         const expr = action.slice('setCellFormula:'.length).trim();
-        if (cell) {
-          if (expr) {
+        if (expr) {
+          if (cell) {
             const normalized = normalizeFormulaInput(expr);
+            cell.removeAttribute('data-formula-editing');
             cell.setAttribute('data-formula', normalized);
             cell.textContent = normalized;
-            recalculateInlineTable(table);
+            recalculateInlineTable(table, null);
             useStore.getState().notify(`已在 ${colIndexToLetters(col)}${row + 1} 设置公式：${normalized}`);
+          }
+        } else {
+          const targets = picked.length > 0 ? picked : (cell ? [cell] : []);
+          const withFormula = targets.filter((t) => t.hasAttribute('data-formula'));
+          const clearTargets = withFormula.length > 0
+            ? withFormula
+            : (cell && (cell.hasAttribute('data-formula-active') || cell.hasAttribute('data-formula-value')) ? [cell] : []);
+          clearTargets.forEach((target) => {
+            const rawText = (target.textContent ?? '').replace(/\u200b/g, '').trim();
+            const isError = target.getAttribute('data-formula-active') === 'error';
+            if (isError || rawText.startsWith('=') || rawText.startsWith('＝')) {
+              target.innerHTML = '<br>';
+            }
+            target.removeAttribute('data-formula');
+            target.removeAttribute('data-formula-value');
+            target.removeAttribute('data-formula-active');
+            target.removeAttribute('data-formula-editing');
+          });
+          recalculateInlineTable(table, null);
+          const colFormulasNow = getColumnFormulas(table);
+          const cellRefLabel = `${colIndexToLetters(col)}${row + 1}`;
+          if (clearTargets.length > 1) {
+            useStore.getState().notify(`已清除 ${clearTargets.length} 个单元格的公式`);
+          } else if (colFormulasNow[col]) {
+            useStore.getState().notify(`已清除 ${cellRefLabel} 单元格公式（当前仍受 ${colIndexToLetters(col)} 列整列公式控制）`);
           } else {
-            cell.removeAttribute('data-formula');
-            cell.removeAttribute('data-formula-value');
-            cell.removeAttribute('data-formula-active');
-            recalculateInlineTable(table);
-            useStore.getState().notify(`已清除 ${colIndexToLetters(col)}${row + 1} 的公式`);
+            useStore.getState().notify(`已清除 ${cellRefLabel} 公式（已保留当前数值）`);
           }
         }
       } else if (action === 'rowTaller' || action === 'rowShorter') {
@@ -318,11 +399,15 @@ export function useTextBlockTableEvents({
             }
             cell.rowSpan = rowSpan;
             cell.colSpan = colSpan;
+            cell.removeAttribute('data-formula');
+            cell.removeAttribute('data-formula-value');
+            cell.removeAttribute('data-formula-active');
+            cell.removeAttribute('data-formula-editing');
             neighbor.remove();
           }
         }
       } else if (action === 'split') {
-        const split = axisRect ? picked : cell ? [cell] : [];
+        const split = picked.length > 0 ? picked : cell ? [cell] : [];
         const positions = rows.map((r) => Array.from(r.cells, (node) => ({ node, col: cellPosition(grid, node)?.col ?? 0 })));
         const blanks: { row: number; col: number; tag: 'td' | 'th' }[] = [];
         split.forEach((target) => {
@@ -356,6 +441,10 @@ export function useTextBlockTableEvents({
           });
           first.rowSpan = rect.bottom - rect.top + 1;
           first.colSpan = rect.right - rect.left + 1;
+          first.removeAttribute('data-formula');
+          first.removeAttribute('data-formula-value');
+          first.removeAttribute('data-formula-active');
+          first.removeAttribute('data-formula-editing');
         }
       } else if (action === 'sortAsc' || action === 'sortDesc') {
         const merged = rows.some((tr) => Array.from(tr.cells).some((td) => td.rowSpan > 1 || td.colSpan > 1));
@@ -375,13 +464,23 @@ export function useTextBlockTableEvents({
           useStore.getState().notify('当前列无法排序');
           return;
         }
-        const parent = bodyRows[0]?.parentElement;
+        const parent = table.tBodies[0] ?? bodyRows[0]?.parentElement;
         if (!parent) return;
         const direction = action === 'sortAsc' ? 'asc' : 'desc';
+        const editingCell = Array.from(table.querySelectorAll<HTMLTableCellElement>('[data-formula-editing="true"]'))
+          .find((candidate) => candidate.closest('table') === table) ?? null;
+        recalculateInlineTable(table, editingCell);
+        const oldRowIndexByTr = new Map<HTMLTableRowElement, number>();
+        sortRows.forEach((tr, rowIdx) => oldRowIndexByTr.set(tr, rowIdx));
         const selectedCell = (current ? grid[current.anchor.row]?.[current.anchor.col] : undefined) ?? cell;
         const readRowValue = (tr: HTMLTableRowElement) => {
           const cells = Array.from(tr.cells).filter((candidate) => candidate.closest('table') === table);
-          return (cells[sortColumn]?.textContent ?? '').replace(/\u200b/g, '').trim();
+          const target = cells[sortColumn];
+          if (!target) return '';
+          if (target.hasAttribute('data-formula-editing')) {
+            return (target.getAttribute('data-formula-value') ?? '').replace(/\u200b/g, '').trim();
+          }
+          return (target.textContent ?? '').replace(/\u200b/g, '').trim();
         };
         const decorated = bodyRows.map((tr, index) => ({
           tr,
@@ -392,6 +491,17 @@ export function useTextBlockTableEvents({
           (a, b) => compareSortValues(a.value, b.value, direction) || a.index - b.index,
         );
         decorated.forEach((item) => parent.appendChild(item.tr));
+        const nextRows = tableRows(table);
+        const oldToNewRow1Based = new Map<number, number>();
+        nextRows.forEach((tr, newIdx) => {
+          const oldIdx = oldRowIndexByTr.get(tr);
+          if (oldIdx !== undefined && oldIdx !== newIdx) {
+            oldToNewRow1Based.set(oldIdx + 1, newIdx + 1);
+          }
+        });
+        if (oldToNewRow1Based.size > 0) {
+          remapInlineTableFormulasForRowOrder(table, oldToNewRow1Based);
+        }
         const nextGrid = tableGrid(table);
         if (current && selectedCell && table.contains(selectedCell)) {
           const moved = cellPosition(nextGrid, selectedCell);
@@ -509,7 +619,7 @@ export function useTextBlockTableEvents({
       const host = editorRef.current;
       if (host) {
         if (current) syncInlineTableCoordinateLabels(table, host);
-        if (mobile) commitContent(host, true);
+        if (mobile || needsUndoSnapshot) commitContent(host, true);
         else {
           lastWritten.current = serialize(host);
           updateBlock(blockId, { html: lastWritten.current });

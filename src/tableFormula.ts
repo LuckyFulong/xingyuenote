@@ -178,6 +178,7 @@ export function evaluateFormulaExpression(rawFormula: string, ctx: FormulaEvalCo
   if (!normalized.startsWith('=')) return { ok: false, text: '#公式错误' };
   const body = normalized.slice(1).trim();
   if (!body) return { ok: false, text: '#公式错误' };
+  if (/#引用|#REF!/i.test(body)) return { ok: false, text: '#引用错误' };
 
   let tokens: Token[];
   try {
@@ -482,6 +483,481 @@ export function shiftColumnFormulas(table: HTMLTableElement, atCol: number, delt
   }
 }
 
+const CELL_REF_PRESERVE_CASE_RE = /^([A-Za-z]{1,3})(\d+)$/;
+
+function parseCellRowRef(ident: string): { col: string; row: number } | null {
+  const match = CELL_REF_PRESERVE_CASE_RE.exec(ident);
+  if (!match) return null;
+  const row = Number(match[2]);
+  if (!Number.isInteger(row) || row < 1) return null;
+  return { col: match[1], row };
+}
+
+function remapIdentRow(ident: string, rowMap: ReadonlyMap<number, number>): { text: string; changed: boolean } {
+  const parsed = parseCellRowRef(ident);
+  if (!parsed) return { text: ident, changed: false };
+  const mapped = rowMap.get(parsed.row);
+  if (mapped === undefined || !Number.isInteger(mapped) || mapped < 1 || mapped === parsed.row) {
+    return { text: ident, changed: false };
+  }
+  return { text: `${parsed.col}${mapped}`, changed: true };
+}
+
+/**
+ * Rewrite 1-based row numbers in cell references inside a formula after rows are reordered.
+ * - Same-row ranges (e.g. `C2:D2`) and standalone cell refs (including implicit multiply like `0.5A2`) follow `rowMap`.
+ * - Multi-row ranges (e.g. `B2:B4`, `C2:D5`) are preserved verbatim so aggregates do not shrink or invert.
+ * - Column-only refs (`A`, `0.5A`), function names (`SUM`), and direction keywords (`ABOVE`) stay untouched.
+ */
+export function remapFormulaRowRefs(rawFormula: string, rowMap: ReadonlyMap<number, number>): string {
+  if (rowMap.size === 0 || !rawFormula.trim()) return rawFormula;
+  const normalized = normalizeFormulaInput(rawFormula);
+  if (!normalized.startsWith('=')) return rawFormula;
+
+  let out = '=';
+  let changed = false;
+  let i = 1;
+  const len = normalized.length;
+
+  const skipWhitespace = (from: number): number => {
+    let idx = from;
+    while (idx < len && /\s/.test(normalized[idx])) idx += 1;
+    return idx;
+  };
+
+  while (i < len) {
+    const ch = normalized[i];
+    if (/\d/.test(ch) || (ch === '.' && i + 1 < len && /\d/.test(normalized[i + 1]))) {
+      const start = i;
+      while (i < len && /[\d.]/.test(normalized[i])) i += 1;
+      if (normalized[i] === '%') i += 1;
+      out += normalized.slice(start, i);
+      continue;
+    }
+    if (/[a-zA-Z]/.test(ch)) {
+      const start1 = i;
+      while (i < len && /[a-zA-Z0-9]/.test(normalized[i])) i += 1;
+      const ident1 = normalized.slice(start1, i);
+      const afterIdent1 = skipWhitespace(i);
+      if (normalized[afterIdent1] === '(') {
+        // Function name: copy verbatim.
+        out += ident1;
+        continue;
+      }
+      if (normalized[afterIdent1] === ':') {
+        const start2 = skipWhitespace(afterIdent1 + 1);
+        if (start2 < len && /[a-zA-Z]/.test(normalized[start2])) {
+          let end2 = start2;
+          while (end2 < len && /[a-zA-Z0-9]/.test(normalized[end2])) end2 += 1;
+          const ident2 = normalized.slice(start2, end2);
+          const afterIdent2 = skipWhitespace(end2);
+          if (normalized[afterIdent2] !== '(') {
+            const ref1 = parseCellRowRef(ident1);
+            const ref2 = parseCellRowRef(ident2);
+            const between = normalized.slice(i, start2);
+            if (ref1 && ref2 && ref1.row !== ref2.row) {
+              // Multi-row vertical / 2D range: keep endpoints verbatim so the span stays intact.
+              out += `${ident1}${between}${ident2}`;
+            } else {
+              const r1 = remapIdentRow(ident1, rowMap);
+              const r2 = remapIdentRow(ident2, rowMap);
+              if (r1.changed || r2.changed) changed = true;
+              out += `${r1.text}${between}${r2.text}`;
+            }
+            i = end2;
+            continue;
+          }
+        }
+      }
+      const remapped = remapIdentRow(ident1, rowMap);
+      if (remapped.changed) changed = true;
+      out += remapped.text;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+
+  return changed ? out : rawFormula;
+}
+
+/** Rewrite cell and column formulas in a direct inline table after a row permutation. */
+export function remapInlineTableFormulasForRowOrder(
+  table: HTMLTableElement,
+  oldToNewRow1Based: ReadonlyMap<number, number>,
+): boolean {
+  if (oldToNewRow1Based.size === 0) return false;
+  let changed = false;
+  for (const tr of tableRows(table)) {
+    const cells = Array.from(tr.cells).filter((c) => c.closest('table') === table);
+    for (const cell of cells) {
+      const formula = cell.getAttribute('data-formula');
+      if (!formula) continue;
+      const next = remapFormulaRowRefs(formula, oldToNewRow1Based);
+      if (next !== formula) {
+        cell.setAttribute('data-formula', next);
+        changed = true;
+      }
+    }
+  }
+  const colFormulas = getColumnFormulas(table);
+  const colEntries = Object.entries(colFormulas);
+  if (colEntries.length > 0) {
+    let colChanged = false;
+    const nextColFormulas: Record<number, string> = {};
+    for (const [k, expr] of colEntries) {
+      const col = Number(k);
+      const nextExpr = remapFormulaRowRefs(expr, oldToNewRow1Based);
+      nextColFormulas[col] = nextExpr;
+      if (nextExpr !== expr) colChanged = true;
+    }
+    if (colChanged) {
+      table.setAttribute('data-col-formulas', JSON.stringify(nextColFormulas));
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+const DIRECTION_KEYWORDS = new Set(['ABOVE', 'BELOW', 'LEFT', 'RIGHT']);
+
+function skipFormulaWhitespace(source: string, from: number): number {
+  let idx = from;
+  while (idx < source.length && /\s/.test(source[idx])) idx += 1;
+  return idx;
+}
+
+interface ParsedColOrCellRef {
+  colLetters: string;
+  colIdx: number;
+  rowSuffix: string;
+  isLower: boolean;
+}
+
+function parseColOrCellRef(ident: string): ParsedColOrCellRef | null {
+  const cellMatch = CELL_REF_PRESERVE_CASE_RE.exec(ident);
+  if (cellMatch) {
+    const colLetters = cellMatch[1];
+    const colIdx = colLettersToIndex(colLetters);
+    if (colIdx < 0) return null;
+    return { colLetters, colIdx, rowSuffix: cellMatch[2], isLower: colLetters === colLetters.toLowerCase() };
+  }
+  if (/^[A-Za-z]{1,3}$/.test(ident) && !DIRECTION_KEYWORDS.has(ident.toUpperCase())) {
+    const colIdx = colLettersToIndex(ident);
+    if (colIdx < 0) return null;
+    return { colLetters: ident, colIdx, rowSuffix: '', isLower: ident === ident.toLowerCase() };
+  }
+  return null;
+}
+
+function formatColLetters(idx: number, isLower: boolean): string {
+  const letters = colIndexToLetters(idx);
+  return isLower ? letters.toLowerCase() : letters;
+}
+
+/**
+ * Shift 1-based row references after inserting (`delta = 1`) or deleting (`delta = -1`) a row.
+ * Ranges expand/shrink when mutated inside their span; deleted single refs become `#引用`.
+ */
+export function remapFormulaRefsForRowMutation(rawFormula: string, atRow1Based: number, delta: 1 | -1): string {
+  if (!rawFormula.trim() || !Number.isInteger(atRow1Based) || atRow1Based < 1) return rawFormula;
+  const normalized = normalizeFormulaInput(rawFormula);
+  if (!normalized.startsWith('=')) return rawFormula;
+
+  const shiftRowIdent = (ident: string): { text: string; changed: boolean } => {
+    const parsed = parseCellRowRef(ident);
+    if (!parsed) return { text: ident, changed: false };
+    if (delta === 1) {
+      if (parsed.row >= atRow1Based) return { text: `${parsed.col}${parsed.row + 1}`, changed: true };
+      return { text: ident, changed: false };
+    }
+    if (parsed.row > atRow1Based) return { text: `${parsed.col}${parsed.row - 1}`, changed: true };
+    if (parsed.row === atRow1Based) return { text: '#引用', changed: true };
+    return { text: ident, changed: false };
+  };
+
+  let out = '=';
+  let changed = false;
+  let i = 1;
+  const len = normalized.length;
+
+  while (i < len) {
+    const ch = normalized[i];
+    if (/\d/.test(ch) || (ch === '.' && i + 1 < len && /\d/.test(normalized[i + 1]))) {
+      const start = i;
+      while (i < len && /[\d.]/.test(normalized[i])) i += 1;
+      if (normalized[i] === '%') i += 1;
+      out += normalized.slice(start, i);
+      continue;
+    }
+    if (/[a-zA-Z]/.test(ch)) {
+      const start1 = i;
+      while (i < len && /[a-zA-Z0-9]/.test(normalized[i])) i += 1;
+      const ident1 = normalized.slice(start1, i);
+      const afterIdent1 = skipFormulaWhitespace(normalized, i);
+      if (normalized[afterIdent1] === '(') {
+        out += ident1;
+        continue;
+      }
+      if (normalized[afterIdent1] === ':') {
+        const start2 = skipFormulaWhitespace(normalized, afterIdent1 + 1);
+        if (start2 < len && /[a-zA-Z]/.test(normalized[start2])) {
+          let end2 = start2;
+          while (end2 < len && /[a-zA-Z0-9]/.test(normalized[end2])) end2 += 1;
+          const ident2 = normalized.slice(start2, end2);
+          const afterIdent2 = skipFormulaWhitespace(normalized, end2);
+          if (normalized[afterIdent2] !== '(') {
+            const ref1 = parseCellRowRef(ident1);
+            const ref2 = parseCellRowRef(ident2);
+            const between = normalized.slice(i, start2);
+            if (ref1 && ref2) {
+              const minR = Math.min(ref1.row, ref2.row);
+              const maxR = Math.max(ref1.row, ref2.row);
+              const firstIsMin = ref1.row <= ref2.row;
+              if (delta === 1) {
+                if (atRow1Based <= minR) {
+                  out += `${ref1.col}${ref1.row + 1}${between}${ref2.col}${ref2.row + 1}`;
+                  changed = true;
+                } else if (atRow1Based <= maxR) {
+                  const n1 = firstIsMin ? ref1.row : ref1.row + 1;
+                  const n2 = firstIsMin ? ref2.row + 1 : ref2.row;
+                  out += `${ref1.col}${n1}${between}${ref2.col}${n2}`;
+                  changed = true;
+                } else {
+                  out += `${ident1}${between}${ident2}`;
+                }
+              } else if (atRow1Based < minR) {
+                out += `${ref1.col}${ref1.row - 1}${between}${ref2.col}${ref2.row - 1}`;
+                changed = true;
+              } else if (atRow1Based <= maxR) {
+                if (minR === maxR) {
+                  out += '#引用';
+                } else {
+                  const n1 = firstIsMin ? ref1.row : ref1.row - 1;
+                  const n2 = firstIsMin ? ref2.row - 1 : ref2.row;
+                  out += `${ref1.col}${n1}${between}${ref2.col}${n2}`;
+                }
+                changed = true;
+              } else {
+                out += `${ident1}${between}${ident2}`;
+              }
+            } else {
+              const r1 = shiftRowIdent(ident1);
+              const r2 = shiftRowIdent(ident2);
+              if (r1.changed || r2.changed) changed = true;
+              out += `${r1.text}${between}${r2.text}`;
+            }
+            i = end2;
+            continue;
+          }
+        }
+      }
+      const remapped = shiftRowIdent(ident1);
+      if (remapped.changed) changed = true;
+      out += remapped.text;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+
+  return changed ? out : rawFormula;
+}
+
+/**
+ * Shift 0-based column references (both cell refs like `B2` and column-only refs like `=A*B` / `=0.5A`)
+ * after inserting (`delta = 1`) or deleting (`delta = -1`) a column.
+ * Ranges expand/shrink when mutated inside their span; deleted single refs become `#引用`.
+ */
+export function remapFormulaRefsForColMutation(rawFormula: string, atCol0Based: number, delta: 1 | -1): string {
+  if (!rawFormula.trim() || !Number.isInteger(atCol0Based) || atCol0Based < 0) return rawFormula;
+  const normalized = normalizeFormulaInput(rawFormula);
+  if (!normalized.startsWith('=')) return rawFormula;
+
+  const shiftColIdent = (ident: string): { text: string; changed: boolean } => {
+    const parsed = parseColOrCellRef(ident);
+    if (!parsed) return { text: ident, changed: false };
+    if (delta === 1) {
+      if (parsed.colIdx >= atCol0Based) {
+        return { text: `${formatColLetters(parsed.colIdx + 1, parsed.isLower)}${parsed.rowSuffix}`, changed: true };
+      }
+      return { text: ident, changed: false };
+    }
+    if (parsed.colIdx > atCol0Based) {
+      return { text: `${formatColLetters(parsed.colIdx - 1, parsed.isLower)}${parsed.rowSuffix}`, changed: true };
+    }
+    if (parsed.colIdx === atCol0Based) return { text: '#引用', changed: true };
+    return { text: ident, changed: false };
+  };
+
+  let out = '=';
+  let changed = false;
+  let i = 1;
+  const len = normalized.length;
+
+  while (i < len) {
+    const ch = normalized[i];
+    if (/\d/.test(ch) || (ch === '.' && i + 1 < len && /\d/.test(normalized[i + 1]))) {
+      const start = i;
+      while (i < len && /[\d.]/.test(normalized[i])) i += 1;
+      if (normalized[i] === '%') i += 1;
+      out += normalized.slice(start, i);
+      continue;
+    }
+    if (/[a-zA-Z]/.test(ch)) {
+      const start1 = i;
+      while (i < len && /[a-zA-Z0-9]/.test(normalized[i])) i += 1;
+      const ident1 = normalized.slice(start1, i);
+      const afterIdent1 = skipFormulaWhitespace(normalized, i);
+      if (normalized[afterIdent1] === '(') {
+        out += ident1;
+        continue;
+      }
+      if (normalized[afterIdent1] === ':') {
+        const start2 = skipFormulaWhitespace(normalized, afterIdent1 + 1);
+        if (start2 < len && /[a-zA-Z]/.test(normalized[start2])) {
+          let end2 = start2;
+          while (end2 < len && /[a-zA-Z0-9]/.test(normalized[end2])) end2 += 1;
+          const ident2 = normalized.slice(start2, end2);
+          const afterIdent2 = skipFormulaWhitespace(normalized, end2);
+          if (normalized[afterIdent2] !== '(') {
+            const p1 = parseColOrCellRef(ident1);
+            const p2 = parseColOrCellRef(ident2);
+            const between = normalized.slice(i, start2);
+            if (p1 && p2) {
+              const minC = Math.min(p1.colIdx, p2.colIdx);
+              const maxC = Math.max(p1.colIdx, p2.colIdx);
+              const firstIsMin = p1.colIdx <= p2.colIdx;
+              if (delta === 1) {
+                if (atCol0Based <= minC) {
+                  out += `${formatColLetters(p1.colIdx + 1, p1.isLower)}${p1.rowSuffix}${between}${formatColLetters(p2.colIdx + 1, p2.isLower)}${p2.rowSuffix}`;
+                  changed = true;
+                } else if (atCol0Based <= maxC) {
+                  const c1 = firstIsMin ? p1.colIdx : p1.colIdx + 1;
+                  const c2 = firstIsMin ? p2.colIdx + 1 : p2.colIdx;
+                  out += `${formatColLetters(c1, p1.isLower)}${p1.rowSuffix}${between}${formatColLetters(c2, p2.isLower)}${p2.rowSuffix}`;
+                  changed = true;
+                } else {
+                  out += `${ident1}${between}${ident2}`;
+                }
+              } else if (atCol0Based < minC) {
+                out += `${formatColLetters(p1.colIdx - 1, p1.isLower)}${p1.rowSuffix}${between}${formatColLetters(p2.colIdx - 1, p2.isLower)}${p2.rowSuffix}`;
+                changed = true;
+              } else if (atCol0Based <= maxC) {
+                if (minC === maxC) {
+                  out += '#引用';
+                } else {
+                  const c1 = firstIsMin ? p1.colIdx : p1.colIdx - 1;
+                  const c2 = firstIsMin ? p2.colIdx - 1 : p2.colIdx;
+                  out += `${formatColLetters(c1, p1.isLower)}${p1.rowSuffix}${between}${formatColLetters(c2, p2.isLower)}${p2.rowSuffix}`;
+                }
+                changed = true;
+              } else {
+                out += `${ident1}${between}${ident2}`;
+              }
+            } else {
+              const r1 = shiftColIdent(ident1);
+              const r2 = shiftColIdent(ident2);
+              if (r1.changed || r2.changed) changed = true;
+              out += `${r1.text}${between}${r2.text}`;
+            }
+            i = end2;
+            continue;
+          }
+        }
+      }
+      const remapped = shiftColIdent(ident1);
+      if (remapped.changed) changed = true;
+      out += remapped.text;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+
+  return changed ? out : rawFormula;
+}
+
+/** Rewrite cell and column formulas in a direct inline table after inserting/deleting a row. */
+export function remapInlineTableFormulasForRowMutation(
+  table: HTMLTableElement,
+  atRow0Based: number,
+  delta: 1 | -1,
+): boolean {
+  const atRow1Based = atRow0Based + 1;
+  let changed = false;
+  for (const tr of tableRows(table)) {
+    const cells = Array.from(tr.cells).filter((c) => c.closest('table') === table);
+    for (const cell of cells) {
+      const formula = cell.getAttribute('data-formula');
+      if (!formula) continue;
+      const next = remapFormulaRefsForRowMutation(formula, atRow1Based, delta);
+      if (next !== formula) {
+        cell.setAttribute('data-formula', next);
+        changed = true;
+      }
+    }
+  }
+  const colFormulas = getColumnFormulas(table);
+  const colEntries = Object.entries(colFormulas);
+  if (colEntries.length > 0) {
+    let colChanged = false;
+    const nextColFormulas: Record<number, string> = {};
+    for (const [k, expr] of colEntries) {
+      const col = Number(k);
+      const nextExpr = remapFormulaRefsForRowMutation(expr, atRow1Based, delta);
+      nextColFormulas[col] = nextExpr;
+      if (nextExpr !== expr) colChanged = true;
+    }
+    if (colChanged) {
+      table.setAttribute('data-col-formulas', JSON.stringify(nextColFormulas));
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Shift column-formula keys and rewrite column refs across a direct inline table after inserting/deleting a column. */
+export function remapInlineTableFormulasForColMutation(
+  table: HTMLTableElement,
+  atCol0Based: number,
+  delta: 1 | -1,
+): boolean {
+  const beforeColMap = table.getAttribute('data-col-formulas');
+  shiftColumnFormulas(table, atCol0Based, delta);
+  let changed = table.getAttribute('data-col-formulas') !== beforeColMap;
+
+  for (const tr of tableRows(table)) {
+    const cells = Array.from(tr.cells).filter((c) => c.closest('table') === table);
+    for (const cell of cells) {
+      const formula = cell.getAttribute('data-formula');
+      if (!formula) continue;
+      const next = remapFormulaRefsForColMutation(formula, atCol0Based, delta);
+      if (next !== formula) {
+        cell.setAttribute('data-formula', next);
+        changed = true;
+      }
+    }
+  }
+  const colFormulas = getColumnFormulas(table);
+  const colEntries = Object.entries(colFormulas);
+  if (colEntries.length > 0) {
+    let colChanged = false;
+    const nextColFormulas: Record<number, string> = {};
+    for (const [k, expr] of colEntries) {
+      const col = Number(k);
+      const nextExpr = remapFormulaRefsForColMutation(expr, atCol0Based, delta);
+      nextColFormulas[col] = nextExpr;
+      if (nextExpr !== expr) colChanged = true;
+    }
+    if (colChanged) {
+      table.setAttribute('data-col-formulas', JSON.stringify(nextColFormulas));
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function readRawCellText(cell: HTMLTableCellElement): string {
   return (cell.textContent ?? '').replace(/\u200b/g, '').trim();
 }
@@ -572,6 +1048,19 @@ export function commitCellFormulaIfNeeded(cell: HTMLTableCellElement): boolean {
   return false;
 }
 
+function clearStaleFormulaAttrs(cell: HTMLTableCellElement): boolean {
+  const hadActive = cell.hasAttribute('data-formula-active');
+  const hadValue = cell.hasAttribute('data-formula-value');
+  if (!hadActive && !hadValue) return false;
+  const wasError = cell.getAttribute('data-formula-active') === 'error';
+  if (wasError && readRawCellText(cell).startsWith('#')) {
+    cell.innerHTML = '<br>';
+  }
+  cell.removeAttribute('data-formula-active');
+  cell.removeAttribute('data-formula-value');
+  return true;
+}
+
 /**
  * Recalculate all cell-level and column-level formulas inside an inline `<table>`.
  * Skips mutating `editingCell` so the user's active typing is never overwritten.
@@ -601,7 +1090,19 @@ export function recalculateInlineTable(
       }
     }
   }
-  if (!hasAnyFormula) return false;
+  if (!hasAnyFormula) {
+    let cleared = false;
+    const seen = new Set<HTMLTableCellElement>();
+    for (let r = 0; r < rowCount; r += 1) {
+      for (let c = 0; c < colCount; c += 1) {
+        const cell = grid[r]?.[c];
+        if (!cell || cell === editingCell || seen.has(cell)) continue;
+        seen.add(cell);
+        if (clearStaleFormulaAttrs(cell)) cleared = true;
+      }
+    }
+    return cleared;
+  }
 
   const startBodyRow = hasHeader ? 1 : 0;
   const cache = new Map<string, number | null>();
@@ -646,6 +1147,7 @@ export function recalculateInlineTable(
           const target = grid[rr]?.[cc];
           if (!target) return false;
           if (target.hasAttribute('data-formula')) return true;
+          if (getEffectiveFormula(rr, cc)) return evalCell(rr, cc) !== null;
           return readRawCellText(target).length > 0;
         },
       });
@@ -657,6 +1159,9 @@ export function recalculateInlineTable(
       if (!res.ok) {
         cache.set(key, null);
         resultMap.set(cell, { text: res.text, active: 'error' });
+        if (res.text === '#循环' && visiting.size > 1) {
+          throw new Error('#循环');
+        }
         return null;
       }
       const num = res.value ?? 0;
@@ -667,26 +1172,28 @@ export function recalculateInlineTable(
       const msg = err instanceof Error && err.message.startsWith('#') ? err.message : '#循环';
       cache.set(key, null);
       resultMap.set(cell, { text: msg, active: 'error' });
+      if (msg === '#循环' && visiting.size > 1) {
+        throw new Error('#循环');
+      }
       return null;
     } finally {
       visiting.delete(key);
     }
   };
 
+  let changed = false;
   for (let r = 0; r < rowCount; r += 1) {
     for (let c = 0; c < colCount; c += 1) {
       const cell = grid[r]?.[c];
       if (!cell) continue;
       if (getEffectiveFormula(r, c)) {
         evalCell(r, c);
-      } else if (cell.hasAttribute('data-formula-active')) {
-        cell.removeAttribute('data-formula-active');
-        cell.removeAttribute('data-formula-value');
+      } else if (cell !== editingCell) {
+        if (clearStaleFormulaAttrs(cell)) changed = true;
       }
     }
   }
 
-  let changed = false;
   for (const [cell, outcome] of resultMap) {
     if (cell === editingCell) continue;
     const prevText = readRawCellText(cell);
@@ -739,7 +1246,14 @@ export function syncInlineTableCoordinateLabels(table: HTMLTableElement | null, 
         const rangeLabel = span > 1
           ? `${colIndexToLetters(logicalCol)}–${colIndexToLetters(logicalCol + span - 1)}`
           : colIndexToLetters(logicalCol);
-        const label = colFormulas[logicalCol] ? `${rangeLabel} fx` : rangeLabel;
+        let hasColFormulaInSpan = false;
+        for (let c = logicalCol; c < logicalCol + span; c += 1) {
+          if (colFormulas[c]) {
+            hasColFormulaInSpan = true;
+            break;
+          }
+        }
+        const label = hasColFormulaInSpan ? `${rangeLabel} fx` : rangeLabel;
         cell.setAttribute('data-col-label', label);
       } else {
         cell.removeAttribute('data-col-label');

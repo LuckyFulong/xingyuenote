@@ -5,6 +5,9 @@ import {
   colLettersToIndex,
   evaluateFormulaExpression,
   parseInlineNumeric,
+  remapFormulaRefsForColMutation,
+  remapFormulaRefsForRowMutation,
+  remapFormulaRowRefs,
   shouldFormulaPickCellReference,
   type FormulaEvalContext,
 } from './tableFormula.ts';
@@ -81,4 +84,72 @@ test('Excel-style smart cell-reference picking triggers only when expecting a ce
   assert.equal(shouldFormulaPickCellReference('=SUM(A1:A5)', false), false, 'closed expression commits instead of hijacking click');
   assert.equal(shouldFormulaPickCellReference('=A1+100', false), false, 'trailing number commits instead of hijacking click');
   assert.equal(shouldFormulaPickCellReference('hello', false), false);
+});
+
+test('remapFormulaRowRefs rewrites same-row ranges and single refs while preserving multi-row ranges', () => {
+  const move2To4 = new Map([[2, 4], [4, 2]]);
+  assert.equal(remapFormulaRowRefs('=SUM(C2:D2)', move2To4), '=SUM(C4:D4)');
+  assert.equal(remapFormulaRowRefs('=SUM(C2:C2)', move2To4), '=SUM(C4:C4)');
+  assert.equal(remapFormulaRowRefs('=sum( c2 : d2 )', move2To4), '=sum( c4 : d4 )');
+
+  assert.equal(remapFormulaRowRefs('=SUM(B2:B4)', move2To4), '=SUM(B2:B4)');
+  assert.equal(remapFormulaRowRefs('=AVG(C2:D5)', move2To4), '=AVG(C2:D5)');
+  assert.equal(remapFormulaRowRefs('=SUM(C2:D2)/SUM(E2:E5)', move2To4), '=SUM(C4:D4)/SUM(E2:E5)');
+
+  const move2To3 = new Map([[2, 3]]);
+  assert.equal(remapFormulaRowRefs('=0.5A2+B2', move2To3), '=0.5A3+B3');
+  assert.equal(remapFormulaRowRefs('=50%A2+2(C2+D2)', move2To3), '=50%A3+2(C3+D3)');
+  assert.equal(remapFormulaRowRefs('＝0.5A2＋B2', move2To3), '=0.5A3+B3');
+  assert.equal(remapFormulaRowRefs('=B2*E1', move2To3), '=B3*E1');
+
+  const swap2And3 = new Map([[2, 3], [3, 2]]);
+  assert.equal(remapFormulaRowRefs('=SUM(C2:D2, C3:D3)', swap2And3), '=SUM(C3:D3, C2:D2)');
+
+  assert.equal(remapFormulaRowRefs('=A*B', swap2And3), '=A*B');
+  assert.equal(remapFormulaRowRefs('=0.5A', swap2And3), '=0.5A');
+  assert.equal(remapFormulaRowRefs('=SUM(ABOVE)', swap2And3), '=SUM(ABOVE)');
+  assert.equal(remapFormulaRowRefs('=AVG(LEFT)', swap2And3), '=AVG(LEFT)');
+  assert.equal(remapFormulaRowRefs('=SUM(C2:D2)', new Map()), '=SUM(C2:D2)');
+  assert.equal(remapFormulaRowRefs('=SUM(C5:D5)', swap2And3), '=SUM(C5:D5)');
+});
+
+test('evaluateFormulaExpression surfaces #引用 and #REF! as #引用错误', () => {
+  const ctx = makeContext([['A', 'B'], ['1', '2']], 1, 1);
+  assert.deepEqual(evaluateFormulaExpression('=#引用+1', ctx), { ok: false, text: '#引用错误' });
+  assert.deepEqual(evaluateFormulaExpression('=SUM(#REF!, B2)', ctx), { ok: false, text: '#引用错误' });
+});
+
+test('remapFormulaRefsForRowMutation shifts single refs, expands/shrinks ranges, and marks deleted refs', () => {
+  // Insert row at 1-based row 2
+  assert.equal(remapFormulaRefsForRowMutation('=B2+C1+D3', 2, 1), '=B3+C1+D4');
+  assert.equal(remapFormulaRefsForRowMutation('=SUM(B2:B4)', 2, 1), '=SUM(B3:B5)');
+  assert.equal(remapFormulaRefsForRowMutation('=SUM(B1:B4)', 2, 1), '=SUM(B1:B5)');
+  assert.equal(remapFormulaRefsForRowMutation('=SUM(B1:B3)', 4, 1), '=SUM(B1:B3)');
+  assert.equal(remapFormulaRefsForRowMutation('=A*B', 2, 1), '=A*B');
+  assert.equal(remapFormulaRefsForRowMutation('=0.5A', 2, 1), '=0.5A');
+
+  // Delete row at 1-based row 2
+  assert.equal(remapFormulaRefsForRowMutation('=B2+C1+D3', 2, -1), '=#引用+C1+D2');
+  assert.equal(remapFormulaRefsForRowMutation('=SUM(B3:B5)', 2, -1), '=SUM(B2:B4)');
+  assert.equal(remapFormulaRefsForRowMutation('=SUM(B2:B4)', 2, -1), '=SUM(B2:B3)');
+  assert.equal(remapFormulaRefsForRowMutation('=SUM(B2:B2)', 2, -1), '=SUM(#引用)');
+  assert.equal(remapFormulaRefsForRowMutation('=SUM(B1:B1)', 2, -1), '=SUM(B1:B1)');
+});
+
+test('remapFormulaRefsForColMutation shifts cell and column-only refs, expands/shrinks ranges, and marks deleted refs', () => {
+  // Insert column at 0-based col 1 (column B)
+  assert.equal(remapFormulaRefsForColMutation('=A2+B2+C2', 1, 1), '=A2+C2+D2');
+  assert.equal(remapFormulaRefsForColMutation('=A*B', 1, 1), '=A*C');
+  assert.equal(remapFormulaRefsForColMutation('=0.5B', 1, 1), '=0.5C');
+  assert.equal(remapFormulaRefsForColMutation('=SUM(ABOVE)', 1, 1), '=SUM(ABOVE)');
+  assert.equal(remapFormulaRefsForColMutation('=SUM(B2:D2)', 1, 1), '=SUM(C2:E2)');
+  assert.equal(remapFormulaRefsForColMutation('=SUM(A2:D2)', 1, 1), '=SUM(A2:E2)');
+
+  // Delete column at 0-based col 1 (column B)
+  assert.equal(remapFormulaRefsForColMutation('=A2+B2+C2', 1, -1), '=A2+#引用+B2');
+  assert.equal(remapFormulaRefsForColMutation('=A*B+C', 1, -1), '=A*#引用+B');
+  assert.equal(remapFormulaRefsForColMutation('=SUM(C2:E2)', 1, -1), '=SUM(B2:D2)');
+  assert.equal(remapFormulaRefsForColMutation('=SUM(A2:D2)', 1, -1), '=SUM(A2:C2)');
+  assert.equal(remapFormulaRefsForColMutation('=SUM(B2:B2)', 1, -1), '=SUM(#引用)');
+  assert.equal(remapFormulaRefsForColMutation('=SUM(LEFT)', 1, -1), '=SUM(LEFT)');
 });

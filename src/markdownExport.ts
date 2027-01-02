@@ -60,12 +60,14 @@ function inlineNodeToMd(node: Node, ctx?: MarkdownExportContext): string {
 }
 
 function tableElToMd(table: HTMLTableElement, ctx?: MarkdownExportContext): string {
-  const rows = Array.from(table.querySelectorAll('tr'));
+  const rows = Array.from(table.querySelectorAll('tr')).filter((tr) => tr.closest('table') === table);
   if (rows.length === 0) return '';
   const matrix = rows.map((tr) =>
-    Array.from(tr.cells).map((cell) =>
-      Array.from(cell.childNodes).map((child) => inlineNodeToMd(child, ctx)).join('').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim(),
-    ),
+    Array.from(tr.cells)
+      .filter((cell) => cell.closest('table') === table)
+      .map((cell) =>
+        Array.from(cell.childNodes).map((child) => inlineNodeToMd(child, ctx)).join('').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim(),
+      ),
   );
   const cols = Math.max(1, ...matrix.map((r) => r.length));
   const pad = (row: string[]) => Array.from({ length: cols }, (_, i) => row[i] ?? '');

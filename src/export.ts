@@ -74,6 +74,11 @@ const DROP_SELECTORS = [
   '.inline-image-frame',
   '.inline-image-handle',
   '.mobile-inline-anchor',
+  '.table-edge-add',
+  '.table-edge-select-all',
+  '.table-formula-edit-bar',
+  '.table-exit-bar',
+  '.table-selection-stats',
 ].join(', ');
 
 /**
@@ -130,6 +135,18 @@ export async function buildPageExportHtml(page: Page, blocks: readonly Block[] =
     }
   });
   clone.querySelectorAll('[data-outline-label]').forEach((el) => el.removeAttribute('data-outline-label'));
+  clone.querySelectorAll('[data-table-picked], [data-coords-visible], [data-col-label], [data-formula-editing], [data-formula-ref-pick]').forEach((el) => {
+    el.removeAttribute('data-table-picked');
+    el.removeAttribute('data-coords-visible');
+    el.removeAttribute('data-col-label');
+    el.removeAttribute('data-formula-editing');
+    el.removeAttribute('data-formula-ref-pick');
+  });
+  clone.querySelectorAll<HTMLElement>('[data-row-label]').forEach((el) => {
+    el.removeAttribute('data-row-label');
+    el.style.removeProperty('--row-label-offset');
+    if (!el.getAttribute('style')?.trim()) el.removeAttribute('style');
+  });
   clone.querySelectorAll('[contenteditable]').forEach((el) => el.removeAttribute('contenteditable'));
   clone.querySelectorAll<HTMLInputElement>('input.image-caption').forEach((input) => {
     const caption = document.createElement('div');

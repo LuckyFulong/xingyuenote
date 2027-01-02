@@ -23,12 +23,15 @@ import {
   insertTableColumn,
   insertTableRow,
   selectionRect,
+  tableColumnCount,
   tableGrid,
   tableRows,
 } from '../../tableSelection';
 import {
   commitCellFormulaIfNeeded,
   recalculateInlineTable,
+  remapInlineTableFormulasForColMutation,
+  remapInlineTableFormulasForRowMutation,
   syncInlineTableCoordinateLabels,
 } from '../../tableFormula';
 import {
@@ -203,7 +206,9 @@ export function handleTextBlockKeyDown<TSlash extends { query: string; index: nu
     const grid = tableGrid(table);
     const rect = selectionRect(grid, currentTable.anchor, currentTable.focus);
     const picked = cellsInRect(grid, rect);
-    const allCells = tableRows(table).flatMap((row) => Array.from(row.cells));
+    const allCells = tableRows(table).flatMap((row) =>
+      Array.from(row.cells).filter((candidate) => candidate.closest('table') === table),
+    );
     const wholeTable = picked.length === allCells.length;
     if (picked.length > 0) {
       event.preventDefault();
@@ -212,21 +217,32 @@ export function handleTextBlockKeyDown<TSlash extends { query: string; index: nu
       copy.removeAttribute('data-inline-table-id');
       copy.removeAttribute('data-width');
       copy.removeAttribute('data-resize-title');
+      copy.removeAttribute('data-coords-visible');
       const oldGroup = table.querySelector(':scope > colgroup');
       if (oldGroup) {
         const group = oldGroup.cloneNode(false) as HTMLElement;
         Array.from(oldGroup.children).slice(rect.left, rect.right + 1).forEach((col) => group.appendChild(col.cloneNode(true)));
         copy.appendChild(group);
       }
+      const stripTempAttrs = (el: HTMLElement) => {
+        el.removeAttribute('data-table-picked');
+        el.removeAttribute('data-col-label');
+        el.removeAttribute('data-row-label');
+        el.removeAttribute('data-formula-editing');
+        el.removeAttribute('data-formula-ref-pick');
+        el.style.removeProperty('--row-label-offset');
+        if (!el.getAttribute('style')?.trim()) el.removeAttribute('style');
+      };
       const body = copy.createTBody();
       for (let r = rect.top; r <= rect.bottom; r++) {
         const sourceRow = tableRows(table)[r];
+        if (!sourceRow) continue;
         const rowCopy = sourceRow.cloneNode(false) as HTMLTableRowElement;
         Array.from(sourceRow.cells).filter((cell) => cell.closest('table') === table).forEach((cell) => {
           if (!picked.includes(cell)) return;
           const clone = cell.cloneNode(true) as HTMLTableCellElement;
-          clone.removeAttribute('data-table-picked');
-          clone.querySelectorAll('[data-table-picked]').forEach((element) => element.removeAttribute('data-table-picked'));
+          stripTempAttrs(clone);
+          clone.querySelectorAll<HTMLElement>('[data-table-picked], [data-col-label], [data-row-label], [data-formula-editing], [data-formula-ref-pick]').forEach(stripTempAttrs);
           rowCopy.appendChild(clone);
         });
         body.appendChild(rowCopy);
@@ -237,14 +253,143 @@ export function handleTextBlockKeyDown<TSlash extends { query: string; index: nu
       useStore.getState().copyTable(tableHtml, tsv);
       useStore.getState().notify(`已复制 ${picked.length} 个单元格`);
       if (key === 'x') {
-        if (wholeTable) { table.remove(); selectTable(null); }
-        else picked.forEach((cell) => { cell.innerHTML = '<br>'; });
         const host = ref.current;
-        if (host) {
-          lastWritten.current = serialize(host);
-          updateBlock(blockId, { html: lastWritten.current });
+        if (wholeTable) {
+          table.remove();
+          selectTable(null);
+          if (host && isVisuallyEmpty(host.innerHTML)) {
+            host.innerHTML = '<p><br></p>';
+          }
+        } else {
+          picked.forEach((cell) => {
+            cell.innerHTML = '<br>';
+            cell.removeAttribute('data-formula');
+            cell.removeAttribute('data-formula-value');
+            cell.removeAttribute('data-formula-active');
+            cell.removeAttribute('data-formula-editing');
+          });
+          recalculateInlineTable(table, null);
+        }
+        if (host) commitContent(host, true);
+      }
+      return;
+    }
+  }
+
+  // Multi-cell Delete / Backspace clears every selected inline table cell (and its formulas) in one undoable step.
+  if (!event.ctrlKey && !event.metaKey && !event.altKey
+    && (event.key === 'Delete' || event.key === 'Backspace')
+    && !imageSel && !isFormulaEditing()) {
+    const host = ref.current;
+    let targetTable: HTMLTableElement | null = null;
+    let targetGrid: HTMLTableCellElement[][] | null = null;
+    let targetRect: ReturnType<typeof selectionRect> | null = null;
+    let targetPicked: HTMLTableCellElement[] = [];
+
+    if (currentTable && currentTable.table.isConnected && host?.contains(currentTable.table)) {
+      const grid = tableGrid(currentTable.table);
+      const rect = selectionRect(grid, currentTable.anchor, currentTable.focus);
+      const picked = cellsInRect(grid, rect);
+      const selStartEl = nativeSelection?.rangeCount
+        ? (nativeSelection.anchorNode instanceof Element ? nativeSelection.anchorNode : nativeSelection.anchorNode?.parentElement)
+        : null;
+      const selEndEl = nativeSelection?.rangeCount
+        ? (nativeSelection.focusNode instanceof Element ? nativeSelection.focusNode : nativeSelection.focusNode?.parentElement)
+        : null;
+      const selStartCell = selStartEl?.closest<HTMLTableCellElement>('td, th') ?? null;
+      const selEndCell = selEndEl?.closest<HTMLTableCellElement>('td, th') ?? null;
+      const hasIntraCellTextSelection = Boolean(
+        nativeSelection
+        && !nativeSelection.isCollapsed
+        && selStartCell
+        && selStartCell === selEndCell
+        && selStartCell.closest('table') === currentTable.table,
+      );
+      if (picked.length > 1 && !hasIntraCellTextSelection) {
+        targetTable = currentTable.table;
+        targetGrid = grid;
+        targetRect = rect;
+        targetPicked = picked;
+      }
+    }
+
+    if (!targetTable && host && nativeSelection && !nativeSelection.isCollapsed && nativeSelection.rangeCount > 0) {
+      const startEl = nativeSelection.anchorNode instanceof Element ? nativeSelection.anchorNode : nativeSelection.anchorNode?.parentElement;
+      const endEl = nativeSelection.focusNode instanceof Element ? nativeSelection.focusNode : nativeSelection.focusNode?.parentElement;
+      const startCell = startEl?.closest<HTMLTableCellElement>('td, th') ?? null;
+      const endCell = endEl?.closest<HTMLTableCellElement>('td, th') ?? null;
+      const startTable = startCell?.closest<HTMLTableElement>('table.inline-table') ?? null;
+      const endTable = endCell?.closest<HTMLTableElement>('table.inline-table') ?? null;
+      if (startCell && endCell && startCell !== endCell && startTable && startTable === endTable && host.contains(startTable)) {
+        const grid = tableGrid(startTable);
+        const startPos = cellPosition(grid, startCell);
+        const endPos = cellPosition(grid, endCell);
+        if (startPos && endPos) {
+          const rect = selectionRect(grid, startPos, endPos);
+          const picked = cellsInRect(grid, rect);
+          if (picked.length > 1) {
+            targetTable = startTable;
+            targetGrid = grid;
+            targetRect = rect;
+            targetPicked = picked;
+          }
         }
       }
+    }
+
+    if (targetTable && targetGrid && targetRect && targetPicked.length > 1) {
+      event.preventDefault();
+      event.stopPropagation();
+      targetPicked.forEach((cell) => {
+        cell.innerHTML = '<br>';
+        cell.removeAttribute('data-formula');
+        cell.removeAttribute('data-formula-value');
+        cell.removeAttribute('data-formula-active');
+        cell.removeAttribute('data-formula-editing');
+      });
+      recalculateInlineTable(targetTable, null);
+      const topLeft = targetGrid[targetRect.top]?.[targetRect.left];
+      if (topLeft && host) {
+        host.focus({ preventScroll: true });
+        const range = document.createRange();
+        range.selectNodeContents(topLeft);
+        range.collapse(true);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      }
+      if (host) commitContent(host, true);
+      return;
+    }
+  }
+
+  // Shift+Arrow extends or shrinks an active multi-cell selection along the grid.
+  if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+    && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
+    && !imageSel && !isFormulaEditing()
+    && currentTable && currentTable.table.isConnected && ref.current?.contains(currentTable.table)) {
+    const table = currentTable.table;
+    const grid = tableGrid(table);
+    const rect = selectionRect(grid, currentTable.anchor, currentTable.focus);
+    const picked = cellsInRect(grid, rect);
+    if (picked.length > 1) {
+      event.preventDefault();
+      event.stopPropagation();
+      const maxRow = Math.max(0, grid.length - 1);
+      const maxCol = Math.max(0, tableColumnCount(grid) - 1);
+      const dr = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+      const dc = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+      const startCell = grid[currentTable.focus.row]?.[currentTable.focus.col];
+      let nextRow = currentTable.focus.row + dr;
+      let nextCol = currentTable.focus.col + dc;
+      while (nextRow >= 0 && nextRow <= maxRow && nextCol >= 0 && nextCol <= maxCol
+        && grid[nextRow]?.[nextCol] && grid[nextRow][nextCol] === startCell) {
+        nextRow += dr;
+        nextCol += dc;
+      }
+      nextRow = Math.max(0, Math.min(maxRow, nextRow));
+      nextCol = Math.max(0, Math.min(maxCol, nextCol));
+      selectTable({ table, anchor: currentTable.anchor, focus: { row: nextRow, col: nextCol } });
       return;
     }
   }
@@ -744,6 +889,7 @@ export function handleTextBlockKeyDown<TSlash extends { query: string; index: nu
       const pos = cellPosition(grid, cell);
       const insertAt = pos ? pos.row + cell.rowSpan : tableRows(table).length;
       const newRow = insertTableRow(table, insertAt);
+      remapInlineTableFormulasForRowMutation(table, insertAt, 1);
       recalculateInlineTable(table, null);
       if (table.classList.contains('inline-table')) syncInlineTableCoordinateLabels(table, hostEl);
       lastWritten.current = serialize(hostEl);
@@ -883,6 +1029,7 @@ export function handleTextBlockKeyDown<TSlash extends { query: string; index: nu
           if (afterFrag) trimLeadingEmptyBlocks(afterFrag);
           if (!hasVisibleNode(cell)) cell.innerHTML = '<br>';
           insertTableColumn(table, nextCol);
+          remapInlineTableFormulasForColMutation(table, nextCol, 1);
           const newCell = tableGrid(table)[pos.row]?.[nextCol];
           if (newCell) {
             if (afterFrag) {
